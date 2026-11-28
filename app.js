@@ -42,7 +42,17 @@ async function apiCall(payload) {
     method: 'POST',
     body: JSON.stringify(payload)
   });
-  return await res.json();
+  const body = await res.text();
+  let data;
+  try {
+    data = JSON.parse(body);
+  } catch (err) {
+    throw new Error(`Resposta inválida do servidor (HTTP ${res.status}). Verifique a implantação do Apps Script.`);
+  }
+  if (!res.ok && data && !data.message) {
+    data.message = `Falha HTTP ${res.status} ao consultar o Apps Script.`;
+  }
+  return data;
 }
 
 async function handleLogin(e) {
@@ -389,24 +399,34 @@ async function extractTextFromPdf(arrayBuffer) {
   if (!window.pdfjsLib) {
     throw new Error('Biblioteca PDF.js não carregada. Verifique sua conexão com a internet.');
   }
-  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) }).promise;
   let fullText = '';
   for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
     const page = await pdf.getPage(pageNum);
     const textContent = await page.getTextContent();
-    let lastY = null;
+    const items = (textContent.items || []).filter(item => item && typeof item.str === 'string');
+    // Ordena por linha (de cima para baixo) e posição horizontal.
+    items.sort((a, b) => {
+      const ay = a.transform ? a.transform[5] : 0;
+      const by = b.transform ? b.transform[5] : 0;
+      if (Math.abs(ay - by) > 3) return by - ay;
+      const ax = a.transform ? a.transform[4] : 0;
+      const bx = b.transform ? b.transform[4] : 0;
+      return ax - bx;
+    });
     let pageStr = '';
-    for (const item of textContent.items) {
+    let lastY = null;
+    for (const item of items) {
       const currentY = item.transform ? item.transform[5] : null;
-      if (lastY !== null && currentY !== null && Math.abs(currentY - lastY) > 5) {
-        pageStr += '\n';
-      } else if (pageStr.length > 0 && !pageStr.endsWith(' ') && !pageStr.endsWith('\n')) {
+      if (lastY !== null && currentY !== null && Math.abs(currentY - lastY) > 3) {
+        pageStr += '\\n';
+      } else if (pageStr.length > 0 && !pageStr.endsWith(' ') && !pageStr.endsWith('\\n')) {
         pageStr += ' ';
       }
       pageStr += item.str;
       lastY = currentY;
     }
-    fullText += pageStr + '\n\n';
+    fullText += `\\n[PÁGINA ${pageNum}]\\n` + pageStr + '\\n';
   }
   return fullText;
 }
@@ -433,7 +453,7 @@ async function fileToBase64(file) {
 }
 
 async function handleFileSelected(event) {
-  const file = event.target.files[0];
+  const file = event.target.files && event.target.files[0];
   if (!file) return;
   const statusEl = document.getElementById('file-status');
   const rawBox = document.getElementById('raw-exam-text');
@@ -441,9 +461,14 @@ async function handleFileSelected(event) {
   const msgEl = document.getElementById('import-msg');
 
   msgEl.textContent = '';
+  uploadedFileContent = '';
+  lastSelectedPdfFile = null;
+  if (rawBox) rawBox.value = '';
   statusEl.textContent = `Lendo "${file.name}"...`;
+
   try {
     const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+    if (isPdf && file.size === 0) throw new Error('O arquivo PDF está vazio.');
     lastSelectedPdfFile = isPdf ? file : null;
 
     const extracted = await readAnyFileContent(file);
@@ -459,11 +484,14 @@ async function handleFileSelected(event) {
     toggleImportMode();
 
     if (isPdf && trimmed.length < 100) {
-      statusEl.textContent = `PDF "${file.name}" tem pouco texto selecionável (${trimmed.length} caracteres — escaneado/imagem). Clique em "Extrair PDF com Gemini".`;
+      statusEl.textContent = `PDF carregado (${Math.round(file.size / 1024)} KB), mas contém pouco texto selecionável. Use "Extrair PDF com Gemini" para OCR.`;
+      if (rawBox) rawBox.placeholder = 'Este PDF parece digitalizado ou contém pouco texto. Clique em "Extrair PDF com Gemini" para preencher esta pré-visualização.';
     } else {
-      statusEl.textContent = `Prova carregada: ${file.name} (${trimmed.length} caracteres).`;
+      statusEl.textContent = `Prova carregada: ${file.name} (${trimmed.length} caracteres extraídos).`;
+      if (rawBox) rawBox.placeholder = 'Confira e edite o texto extraído antes de processar.';
     }
   } catch (err) {
+    lastSelectedPdfFile = null;
     statusEl.textContent = `Erro ao ler prova: ${err.message}`;
   }
 }
@@ -480,34 +508,44 @@ async function extractPdfWithGemini() {
     return;
   }
 
+  const pdfFile = lastSelectedPdfFile;
   btnOcr.disabled = true;
   msgEl.style.color = '#0f766e';
-  msgEl.textContent = 'Enviando PDF ao Gemini para extrair o texto das questões...';
+  msgEl.textContent = 'Enviando PDF ao Gemini para leitura/OCR. Aguarde...';
+  statusEl.textContent = `Processando ${pdfFile.name} (${Math.round(pdfFile.size / 1024)} KB) com Gemini...`;
 
   try {
-    const base64Data = await fileToBase64(lastSelectedPdfFile);
+    const base64Data = await fileToBase64(pdfFile);
     const res = await apiCall({
       action: 'extractTextFromPdfBase64',
-      file_name: lastSelectedPdfFile.name,
+      file_name: pdfFile.name,
       mime_type: 'application/pdf',
       base64_data: base64Data
     });
 
-    btnOcr.disabled = false;
-    if (res.success && res.text) {
-      uploadedFileContent = res.text.trim();
-      if (rawBox) rawBox.value = uploadedFileContent;
-      statusEl.textContent = `Texto extraído via Gemini: ${lastSelectedPdfFile.name} (${uploadedFileContent.length} caracteres).`;
+    const extractedText = res && typeof res.text === 'string' ? res.text.trim() : '';
+    if (res && res.success && extractedText.length >= 20) {
+      uploadedFileContent = extractedText;
+      if (rawBox) {
+        rawBox.value = extractedText;
+        rawBox.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      statusEl.textContent = `Texto extraído via Gemini: ${pdfFile.name} (${extractedText.length} caracteres).`;
       msgEl.style.color = '#15803d';
-      msgEl.textContent = 'Texto extraído com sucesso! Confira abaixo e clique em "Processar e Salvar no Google Sheets".';
+      msgEl.textContent = 'Extração concluída! A pré-visualização foi preenchida. Revise o texto e clique em "Processar e Salvar no Google Sheets".';
+      if (rawBox) rawBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } else {
+      const reason = (res && res.message) || 'O Gemini não retornou texto. Tente dividir o PDF ou melhorar a qualidade da digitalização.';
+      statusEl.textContent = `Não foi possível extrair o texto de "${pdfFile.name}".`;
       msgEl.style.color = '#b91c1c';
-      msgEl.textContent = res.message || 'Não foi possível extrair o texto do PDF.';
+      msgEl.textContent = reason;
     }
   } catch (err) {
-    btnOcr.disabled = false;
+    statusEl.textContent = `Falha na extração de "${pdfFile.name}".`;
     msgEl.style.color = '#b91c1c';
     msgEl.textContent = 'Erro ao extrair PDF com Gemini: ' + err.message;
+  } finally {
+    btnOcr.disabled = false;
   }
 }
 
