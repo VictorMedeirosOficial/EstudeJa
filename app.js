@@ -1,13 +1,15 @@
-// URL DO WEB APP DO GOOGLE APPS SCRIPT INTEGRADA:
 const API_URL = 'https://script.google.com/macros/s/AKfycbyNZ_fYCbb0JQfO29pyQXJBL44CRHK4lbgL9VvpyVK96LZhWacYN2qrsBAovlH_vD-QcQ/exec';
 
 let currentUser = JSON.parse(localStorage.getItem('estudeja_user') || 'null');
+let allExams = [];
+let answeredMap = {};
 let quizQuestions = [];
 let userAnswers = {};
 let currentIndex = 0;
 let timerInterval = null;
 let secondsElapsed = 0;
 let lastResultPayload = null;
+let uploadedFileContent = '';
 
 window.onload = () => {
   if (currentUser) {
@@ -18,10 +20,12 @@ window.onload = () => {
 };
 
 function showView(view) {
-  ['auth', 'dashboard', 'quiz', 'result', 'import'].forEach(v => {
-    document.getElementById('view-' + v).classList.add('hidden');
+  ['auth', 'dashboard', 'exams', 'import', 'quiz', 'result'].forEach(v => {
+    const el = document.getElementById('view-' + v);
+    if (el) el.classList.add('hidden');
   });
   document.getElementById('view-' + view).classList.remove('hidden');
+  if (view === 'exams') renderExamsCatalog();
 }
 
 function switchAuthTab(tab) {
@@ -43,6 +47,7 @@ async function apiCall(payload) {
 async function handleLogin(e) {
   e.preventDefault();
   const msg = document.getElementById('auth-msg');
+  msg.style.color = '#475569';
   msg.textContent = 'Autenticando...';
   const res = await apiCall({
     action: 'login',
@@ -54,6 +59,7 @@ async function handleLogin(e) {
     localStorage.setItem('estudeja_user', JSON.stringify(currentUser));
     initLoggedArea();
   } else {
+    msg.style.color = '#b91c1c';
     msg.textContent = res.message;
   }
 }
@@ -61,6 +67,7 @@ async function handleLogin(e) {
 async function handleRegister(e) {
   e.preventDefault();
   const msg = document.getElementById('auth-msg');
+  msg.style.color = '#475569';
   msg.textContent = 'Criando conta...';
   const res = await apiCall({
     action: 'register',
@@ -74,6 +81,7 @@ async function handleRegister(e) {
     localStorage.setItem('estudeja_user', JSON.stringify(currentUser));
     initLoggedArea();
   } else {
+    msg.style.color = '#b91c1c';
     msg.textContent = res.message;
   }
 }
@@ -92,17 +100,51 @@ async function initLoggedArea() {
 
   const examsRes = await apiCall({ action: 'getExams' });
   if (examsRes.success) {
+    allExams = examsRes.exams || [];
     const sel = document.getElementById('select-exam');
-    sel.innerHTML = '<option value="ALL">Todas as provas (Simulado Misto)</option>';
-    examsRes.exams.forEach(ex => {
-      sel.innerHTML += `<option value="${ex.id_prova}">${ex.banca} ${ex.ano} - ${ex.titulo}</option>`;
+    sel.innerHTML = '<option value="ALL">Todas as provas cadastradas</option>';
+    allExams.forEach(ex => {
+      sel.innerHTML += `<option value="${ex.id_prova}">${ex.banca || ''} ${ex.ano || ''} - ${ex.titulo} (${ex.total_questoes}q)</option>`;
     });
   }
 
   const dashRes = await apiCall({ action: 'getDashboardData', id_usuario: currentUser.id });
   if (dashRes.success) {
+    answeredMap = dashRes.answeredMap || {};
     renderDashboard(dashRes);
   }
+}
+
+function updateModeUI() {
+  const mode = document.getElementById('select-mode').value;
+  const limitSel = document.getElementById('select-limit');
+  if (mode === 'questoes') {
+    limitSel.value = '20';
+  }
+}
+
+function renderExamsCatalog() {
+  const container = document.getElementById('exams-catalog-list');
+  if (!allExams.length) {
+    container.innerHTML = '<p class="muted">Nenhuma prova cadastrada ainda. Clique em "+ Nova Prova / Anexar Arquivo" para alimentar o banco.</p>';
+    return;
+  }
+  container.innerHTML = allExams.map(ex => `
+    <div class="exam-item-card">
+      <div>
+        <span class="badge-pill">${ex.banca || 'Prova'} • ${ex.ano || ''}</span>
+        <h3 style="margin: 6px 0;">${ex.titulo}</h3>
+        <p class="muted">${ex.cargo || 'Enfermeiro'} • ${ex.total_questoes || 0} questões</p>
+      </div>
+      <button class="btn-primary" onclick="quickStartExam('${ex.id_prova}')">Resolver esta Prova</button>
+    </div>
+  `).join('');
+}
+
+function quickStartExam(idProva) {
+  document.getElementById('select-exam').value = idProva;
+  document.getElementById('select-mode').value = 'simulado';
+  startQuiz();
 }
 
 function renderDashboard(data) {
@@ -129,27 +171,49 @@ function renderDashboard(data) {
         <td><strong>${h.percentual}%</strong></td>
         <td>${h.revisao_d7}</td>
       </tr>`).join('')
-    : '<tr><td colspan="6">Nenhum simulado realizado ainda.</td></tr>';
+    : '<tr><td colspan="6">Nenhum treino realizado ainda.</td></tr>';
 }
 
 async function startQuiz() {
+  const mode = document.getElementById('select-mode').value;
   const idProva = document.getElementById('select-exam').value;
   const disciplina = document.getElementById('select-discipline').value;
+  const answerFilter = document.getElementById('select-answer-filter').value;
   const limit = Number(document.getElementById('select-limit').value);
 
   const res = await apiCall({ action: 'getQuestions', id_prova: idProva, disciplina });
-  if (!res.success || res.questions.length === 0) {
+  if (!res.success || !res.questions.length) {
     alert('Nenhuma questão encontrada para esse filtro. Importe uma prova primeiro!');
     return;
   }
 
-  quizQuestions = res.questions.slice(0, limit);
+  let pool = res.questions.filter(q => {
+    const status = answeredMap[q.id_questao]; // 'CORRETA', 'ERRADA' ou undefined
+    const foiRespondida = Boolean(status);
+    if (answerFilter === 'UNANSWERED') return !foiRespondida;
+    if (answerFilter === 'ANSWERED') return foiRespondida;
+    if (answerFilter === 'WRONG') return status === 'ERRADA';
+    if (answerFilter === 'CORRECT') return status === 'CORRETA';
+    return true;
+  });
+
+  if (!pool.length) {
+    alert('Nenhuma questão corresponde ao filtro de resposta selecionado.');
+    return;
+  }
+
+  if (mode === 'questoes') {
+    pool = pool.sort(() => Math.random() - 0.5);
+  }
+
+  quizQuestions = pool.slice(0, limit);
   userAnswers = {};
   currentIndex = 0;
   secondsElapsed = 0;
 
+  const examLabel = idProva === 'ALL' ? 'Banco de Provas' : document.getElementById('select-exam').selectedOptions[0].text;
   document.getElementById('quiz-title').textContent =
-    idProva === 'ALL' ? 'Simulado Misto EstudeJá' : document.getElementById('select-exam').selectedOptions[0].text;
+    mode === 'questoes' ? `Prática por Questões • ${examLabel}` : examLabel;
 
   clearInterval(timerInterval);
   timerInterval = setInterval(() => {
@@ -165,8 +229,11 @@ async function startQuiz() {
 
 function renderQuestion() {
   const q = quizQuestions[currentIndex];
+  const prevStatus = answeredMap[q.id_questao];
+  const tagStatus = prevStatus ? ` • Já respondida (${prevStatus.toLowerCase()})` : ' • Não respondida';
+
   document.getElementById('quiz-progress').textContent =
-    `Questão ${currentIndex + 1} de ${quizQuestions.length} • [${q.disciplina}]`;
+    `Questão ${currentIndex + 1} de ${quizQuestions.length} • [${q.disciplina}]${tagStatus}`;
 
   const container = document.getElementById('quiz-container');
   let altsHtml = '';
@@ -182,7 +249,7 @@ function renderQuestion() {
   });
 
   container.innerHTML = `
-    <p style="white-space: pre-wrap; line-height: 1.55;"><strong>${q.numero}.</strong> ${q.enunciado}</p>
+    <p style="white-space: pre-wrap; line-height: 1.6;"><strong>${q.numero}.</strong> ${q.enunciado}</p>
     ${altsHtml}
   `;
 }
@@ -202,15 +269,41 @@ function nextQuestion() {
 
 async function finishQuiz() {
   clearInterval(timerInterval);
+
+  // Verifica se há questões sem gabarito para o Gemini resolver automaticamente
+  const semGab = quizQuestions.filter(q => !q.gabarito || q.gabarito === 'IA' || q.gabarito === '?');
+  if (semGab.length > 0) {
+    document.getElementById('result-summary').innerHTML = '<h2>Gemini resolvendo questões sem gabarito...</h2>';
+    showView('result');
+    const resAi = await apiCall({
+      action: 'resolveMissingAnswers',
+      questoes_sem_gabarito: semGab.slice(0, 20)
+    });
+    if (resAi.success && resAi.resolucoes) {
+      resAi.resolucoes.forEach(item => {
+        const target = quizQuestions.find(q => String(q.id_questao) === String(item.id_questao));
+        if (target && item.gabarito) {
+          target.gabarito = String(item.gabarito).trim().toUpperCase();
+          target.comentario_base = item.justificativa || '';
+        }
+      });
+    }
+  }
+
   let acertos = 0;
   let erros = 0;
   const detalhes = [];
 
   quizQuestions.forEach(q => {
     const marcada = userAnswers[q.id_questao] || 'EM BRANCO';
-    const anulada = q.gabarito === 'ANULADA' || q.gabarito === 'N';
-    const acertou = anulada || marcada === q.gabarito;
+    const gabaritoFinal = q.gabarito || 'N/D';
+    const anulada = gabaritoFinal === 'ANULADA' || gabaritoFinal === 'N';
+    const acertou = anulada || (gabaritoFinal !== 'N/D' && marcada === gabaritoFinal);
     if (acertou) acertos++; else erros++;
+
+    if (marcada !== 'EM BRANCO' && gabaritoFinal !== 'N/D') {
+      answeredMap[q.id_questao] = acertou ? 'CORRETA' : 'ERRADA';
+    }
 
     detalhes.push({
       id_questao: q.id_questao,
@@ -219,7 +312,8 @@ async function finishQuiz() {
       enunciado: q.enunciado,
       alternativas: q.alternativas,
       marcada,
-      gabarito: q.gabarito,
+      gabarito: gabaritoFinal,
+      comentario_base: q.comentario_base || '',
       acertou
     });
   });
@@ -243,17 +337,18 @@ async function finishQuiz() {
   });
 
   document.getElementById('result-summary').innerHTML = `
-    <h2>Resultado Final: ${percentual}% de aproveitamento</h2>
-    <p><strong>Acertos:</strong> ${acertos} | <strong>Erros:</strong> ${erros} | <strong>Tempo:</strong> ${document.getElementById('quiz-timer').textContent}</p>
+    <h2>Resultado: ${percentual}% de aproveitamento</h2>
+    <p><strong>Acertos:</strong> ${acertos} • <strong>Erros:</strong> ${erros} • <strong>Tempo:</strong> ${document.getElementById('quiz-timer').textContent}</p>
   `;
 
-  document.getElementById('gemini-output').textContent = 'Clique no botão acima para gerar a explicação detalhada das questões com o Gemini.';
+  document.getElementById('gemini-output').textContent = 'Clique em "Gerar Recapitulação com Gemini" para receber a análise detalhada das questões.';
 
   document.getElementById('gabarito-list').innerHTML = detalhes.map(d => `
     <div class="review-card ${d.acertou ? 'correct' : 'wrong'}">
       <strong>Questão ${d.numero} (${d.disciplina})</strong> —
-      Sua resposta: <b>${d.marcada}</b> | Gabarito oficial: <b>${d.gabarito}</b>
-      <p class="muted">${d.enunciado.substring(0, 180)}...</p>
+      Sua resposta: <b>${d.marcada}</b> | Gabarito: <b>${d.gabarito}</b>
+      <p class="muted">${d.enunciado.substring(0, 200)}...</p>
+      ${d.comentario_base ? `<p style="margin:6px 0 0; font-size:0.88rem;"><b>Nota:</b> ${d.comentario_base}</p>` : ''}
     </div>
   `).join('');
 
@@ -264,7 +359,7 @@ async function requestGeminiExplanation() {
   const out = document.getElementById('gemini-output');
   const btn = document.getElementById('btn-gemini');
   btn.disabled = true;
-  out.textContent = 'Analisando questões e gerando explicações técnicas com o Gemini...';
+  out.textContent = 'Gerando recapitulação comentada com Gemini...';
 
   const erradas = lastResultPayload.filter(q => !q.acertou);
   const alvo = (erradas.length > 0 ? erradas : lastResultPayload).slice(0, 15);
@@ -278,21 +373,166 @@ async function requestGeminiExplanation() {
   out.textContent = res.success ? res.explanation : res.message;
 }
 
-async function importBatch() {
+function toggleImportMode() {
+  const mode = document.getElementById('import-type').value;
+  document.getElementById('raw-text-box').classList.toggle('hidden', mode !== 'full_exam_text');
+}
+
+function toggleGabaritoField() {
+  const hasGab = document.getElementById('has-gabarito').value;
+  document.getElementById('gabarito-manual-box').classList.toggle('hidden', hasGab !== 'yes');
+}
+
+function handleFileSelected(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  document.getElementById('file-status').textContent = `Arquivo anexado: ${file.name}`;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    uploadedFileContent = e.target.result;
+    const rawBox = document.getElementById('raw-exam-text');
+    if (rawBox) rawBox.value = uploadedFileContent;
+  };
+  reader.readAsText(file);
+}
+
+function parseManualGabaritoMap(seqStr) {
+  const map = {};
+  if (!seqStr || !seqStr.trim()) return map;
+  const pairs = seqStr.match(/(\d+)\s*[-:=]\s*([A-Ea-e])/g);
+  if (pairs) {
+    pairs.forEach(p => {
+      const m = p.match(/(\d+)\s*[-:=]\s*([A-Ea-e])/);
+      if (m) map[Number(m[1])] = m[2].toUpperCase();
+    });
+  }
+  return map;
+}
+
+function parseQuestionsFromText(text, examId, gabMap, useAiWhenEmpty) {
+  const defaultGab = useAiWhenEmpty ? 'IA' : '';
+  const blocks = text.split(/\n(?=\s*(?:QUEST[ÃA]O\s+)?\d+[.)\-]\s)/i);
+  const questions = [];
+
+  blocks.forEach((blk, index) => {
+    const clean = blk.trim();
+    if (!clean) return;
+    const numMatch = clean.match(/^(?:QUEST[ÃA]O\s+)?(\d+)[.)\-]?/i);
+    const numero = numMatch ? Number(numMatch[1]) : (index + 1);
+
+    const altA = (clean.match(/\(?A\)?[.)]\s*([\s\S]*?)(?=\n\s*\(?B\)?[.)]|$)/i) || [])[1] || '';
+    const altB = (clean.match(/\(?B\)?[.)]\s*([\s\S]*?)(?=\n\s*\(?C\)?[.)]|$)/i) || [])[1] || '';
+    const altC = (clean.match(/\(?C\)?[.)]\s*([\s\S]*?)(?=\n\s*\(?D\)?[.)]|$)/i) || [])[1] || '';
+    const altD = (clean.match(/\(?D\)?[.)]\s*([\s\S]*?)(?=\n\s*\(?E\)?[.)]|$)/i) || [])[1] || '';
+    const altE = (clean.match(/\(?E\)?[.)]\s*([\s\S]*?)$/i) || [])[1] || '';
+
+    const enunciado = clean.split(/\n\s*\(?A\)?[.)]/i)[0].replace(/^(?:QUEST[ÃA]O\s+)?\d+[.)\-]\s*/i, '').trim();
+
+    if (enunciado && (altA || altB)) {
+      questions.push({
+        id_questao: `${examId}-Q${numero}`,
+        id_prova: examId,
+        numero,
+        disciplina: 'Enfermagem',
+        enunciado,
+        alt_a: altA.trim(),
+        alt_b: altB.trim(),
+        alt_c: altC.trim(),
+        alt_d: altD.trim(),
+        alt_e: altE.trim(),
+        gabarito: gabMap[numero] || defaultGab,
+        comentario_base: ''
+      });
+    }
+  });
+
+  return questions;
+}
+
+async function processAndImport() {
   const msg = document.getElementById('import-msg');
+  const btn = document.getElementById('btn-import');
+  const importType = document.getElementById('import-type').value;
+  const useAiWhenEmpty = document.getElementById('has-gabarito').value === 'no_ai';
+  const gabMap = parseManualGabaritoMap(document.getElementById('input-gabarito-seq').value);
+
+  const customTitle = document.getElementById('meta-exam-title').value.trim();
+  const customBanca = document.getElementById('meta-exam-banca').value.trim();
+  const content = (uploadedFileContent || document.getElementById('raw-exam-text').value || '').trim();
+
+  if (!content) {
+    msg.style.color = '#b91c1c';
+    msg.textContent = 'Anexe um arquivo ou cole o conteúdo da prova antes de enviar.';
+    return;
+  }
+
+  btn.disabled = true;
+  msg.style.color = '#0f766e';
+  msg.textContent = 'Processando e enviando para o Google Sheets...';
+
   try {
-    const raw = JSON.parse(document.getElementById('import-json').value);
-    msg.textContent = 'Importando para o Google Sheets...';
+    let payload = null;
+
+    if (importType === 'json_file' || content.startsWith('{')) {
+      const parsed = JSON.parse(content);
+      const exam = parsed.exam || {
+        id_prova: 'PROVA-' + Date.now(),
+        titulo: customTitle || 'Prova Importada',
+        banca: customBanca || 'Banca',
+        ano: new Date().getFullYear(),
+        cargo: 'Enfermeiro',
+        area: 'Enfermagem',
+        total_questoes: (parsed.questions || []).length
+      };
+      if (customTitle) exam.titulo = customTitle;
+      if (customBanca) exam.banca = customBanca;
+
+      const questions = (parsed.questions || []).map((q, i) => ({
+        ...q,
+        id_prova: exam.id_prova,
+        gabarito: gabMap[q.numero] || q.gabarito || (useAiWhenEmpty ? 'IA' : '')
+      }));
+      payload = { exam, questions };
+    } else {
+      const examId = 'PROVA-' + Date.now();
+      const questions = parseQuestionsFromText(content, examId, gabMap, useAiWhenEmpty);
+      if (!questions.length) {
+        throw new Error('Não foi possível identificar questões numeradas com alternativas A-E no texto.');
+      }
+      payload = {
+        exam: {
+          id_prova: examId,
+          titulo: customTitle || 'Prova Completa Anexada',
+          banca: customBanca || 'Banca / Concurso',
+          ano: new Date().getFullYear(),
+          cargo: 'Enfermeiro',
+          area: 'Enfermagem',
+          total_questoes: questions.length
+        },
+        questions
+      };
+    }
+
     const res = await apiCall({
       action: 'importQuestionsBatch',
-      exam: raw.exam,
-      questions: raw.questions
+      exam: payload.exam,
+      questions: payload.questions
     });
-    msg.style.color = '#15803d';
-    msg.textContent = res.success ? `${res.imported} questões importadas com sucesso!` : res.message;
-    initLoggedArea();
-  } catch (e) {
+
+    btn.disabled = false;
+    if (res.success) {
+      msg.style.color = '#15803d';
+      msg.textContent = `${res.imported} questões salvas na prova "${payload.exam.titulo}"!`;
+      uploadedFileContent = '';
+      const examsRes = await apiCall({ action: 'getExams' });
+      if (examsRes.success) allExams = examsRes.exams || [];
+    } else {
+      msg.style.color = '#b91c1c';
+      msg.textContent = res.message;
+    }
+  } catch (err) {
+    btn.disabled = false;
     msg.style.color = '#b91c1c';
-    msg.textContent = 'JSON inválido: ' + e.message;
+    msg.textContent = 'Erro ao processar arquivo: ' + err.message;
   }
 }
