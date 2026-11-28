@@ -175,7 +175,7 @@
     <!-- ABA 3: IMPORTADOR VERSÁTIL (PROVA + GABARITO EM ARQUIVO OU TEXTO) -->
     <section id="view-import" class="hidden card">
       <h2>Importar Prova & Gabarito (PDF, JSON ou Texto)</h2>
-      <p class="muted">Anexe a prova (<strong>.pdf</strong>, <strong>.json</strong> ou <strong>.txt</strong>). Se o PDF for escaneado/imagem, use o botão <strong>Extrair PDF com Gemini</strong>.</p>
+      <p class="muted">Anexe a prova (<strong>.pdf</strong>, <strong>.json</strong> ou <strong>.txt</strong>). PDFs com texto selecionável são lidos automaticamente. Se o PDF for escaneado/imagem ou a pré-visualização vier vazia, use <strong>Extrair PDF com Gemini</strong>.</p>
 
       <div class="import-options grid-2">
         <div>
@@ -226,7 +226,7 @@
 
       <div id="raw-text-box" class="mt-10">
         <label>Pré-visualização / Texto Extraído da Prova (editável antes de salvar)</label>
-        <textarea id="raw-exam-text" rows="10" placeholder="Ao anexar um PDF, JSON ou TXT da prova, o conteúdo aparece aqui automaticamente..."></textarea>
+        <textarea id="raw-exam-text" rows="10" placeholder="O texto extraído aparece aqui. Para PDFs escaneados, clique em "Extrair PDF com Gemini"."></textarea>
       </div>
 
       <div class="quiz-footer mt-20">
