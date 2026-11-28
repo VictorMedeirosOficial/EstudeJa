@@ -3,69 +3,88 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EstudeJá | Plataforma de Simulados em Saúde</title>
+  <title>EstudeJá | Simulados em Saúde & Concursos</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230d9488'/%3E%3Cstop offset='100%25' stop-color='%230f172a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M32 14v36M14 32h36' stroke='%23ffffff' stroke-width='7' stroke-linecap='round'/%3E%3Ccircle cx='48' cy='16' r='6' fill='%232dd4bf'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <span class="logo-badge">+</span>
+    <div class="brand" onclick="if(currentUser) showView('dashboard')" style="cursor:pointer">
+      <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230d9488'/%3E%3Cstop offset='100%25' stop-color='%230f172a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M32 14v36M14 32h36' stroke='%23ffffff' stroke-width='7' stroke-linecap='round'/%3E%3Ccircle cx='48' cy='16' r='6' fill='%232dd4bf'/%3E%3C/svg%3E" alt="Logo EstudeJá" class="brand-logo" />
       <div>
         <h1>EstudeJá</h1>
-        <small>Preparatório Militar & Saúde • Enfermagem</small>
+        <small>Saúde & Concursos • Enfermagem (EsFCEx & CSM)</small>
       </div>
     </div>
-    <div id="user-controls" class="hidden">
-      <span id="welcome-user"></span>
-      <button class="btn-outline" onclick="showView('dashboard')">Painel</button>
-      <button class="btn-outline" onclick="showView('import')">Importar Prova</button>
+    <div id="user-controls" class="nav-actions hidden">
+      <span id="welcome-user" class="user-pill"></span>
+      <button class="btn-nav" onclick="showView('dashboard')">Simulados & Questões</button>
+      <button class="btn-nav" onclick="showView('exams')">Provas</button>
+      <button class="btn-nav" onclick="showView('import')">Importar</button>
       <button class="btn-danger" onclick="logout()">Sair</button>
     </div>
   </header>
 
   <main class="container">
-    <!-- TELA DE LOGIN / CADASTRO -->
-    <section id="view-auth" class="card auth-card">
-      <div class="tabs">
-        <button id="tab-login" class="tab active" onclick="switchAuthTab('login')">Entrar</button>
-        <button id="tab-register" class="tab" onclick="switchAuthTab('register')">Criar Conta</button>
+    <!-- CAPA / AUTENTICAÇÃO -->
+    <section id="view-auth" class="hero-auth">
+      <div class="hero-banner">
+        <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230d9488'/%3E%3Cstop offset='100%25' stop-color='%230f172a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M32 14v36M14 32h36' stroke='%23ffffff' stroke-width='7' stroke-linecap='round'/%3E%3Ccircle cx='48' cy='16' r='6' fill='%232dd4bf'/%3E%3C/svg%3E" alt="Logo EstudeJá" class="hero-logo" />
+        <span class="badge-pill">Plataforma Colaborativa de Estudos</span>
+        <h2>Domine as provas de Enfermagem com prática, revisão e IA</h2>
+        <p>Resolva provas completas ou treine por questões, filtre o que já respondeu ou errou, agende revisões D+7 e receba recapitulações comentadas pelo Gemini.</p>
       </div>
 
-      <form id="form-login" onsubmit="handleLogin(event)">
-        <h2>Acesse sua área de estudos</h2>
-        <label>Usuário ou E-mail</label>
-        <input type="text" id="login-id" required placeholder="ex: victor ou victor@email.com" />
-        <label>Senha</label>
-        <input type="password" id="login-pass" required placeholder="••••••••" />
-        <button type="submit" class="btn-primary full">Entrar no EstudeJá</button>
-      </form>
+      <div class="card auth-card">
+        <div class="tabs">
+          <button id="tab-login" class="tab active" onclick="switchAuthTab('login')">Entrar</button>
+          <button id="tab-register" class="tab" onclick="switchAuthTab('register')">Criar Conta</button>
+        </div>
 
-      <form id="form-register" class="hidden" onsubmit="handleRegister(event)">
-        <h2>Cadastro de Estudante</h2>
-        <label>Nome Completo</label>
-        <input type="text" id="reg-name" required placeholder="Seu nome" />
-        <label>Nome de Usuário (para login)</label>
-        <input type="text" id="reg-user" required placeholder="ex: victor_enf" />
-        <label>E-mail</label>
-        <input type="email" id="reg-email" required placeholder="voce@exemplo.com" />
-        <label>Senha</label>
-        <input type="password" id="reg-pass" required minlength="4" placeholder="Crie uma senha" />
-        <button type="submit" class="btn-primary full">Cadastrar e Entrar</button>
-      </form>
-      <p id="auth-msg" class="msg"></p>
+        <form id="form-login" onsubmit="handleLogin(event)">
+          <h3>Acessar conta</h3>
+          <label>Nome de Usuário ou E-mail</label>
+          <input type="text" id="login-id" required placeholder="ex: victor ou victor@email.com" />
+          <label>Senha</label>
+          <input type="password" id="login-pass" required placeholder="••••••••" />
+          <button type="submit" class="btn-primary full">Entrar no EstudeJá</button>
+        </form>
+
+        <form id="form-register" class="hidden" onsubmit="handleRegister(event)">
+          <h3>Criar nova conta</h3>
+          <label>Nome Completo</label>
+          <input type="text" id="reg-name" required placeholder="Seu nome completo" />
+          <label>Nome de Usuário</label>
+          <input type="text" id="reg-user" required placeholder="ex: victor_medeiros" />
+          <label>E-mail</label>
+          <input type="email" id="reg-email" required placeholder="voce@exemplo.com" />
+          <label>Senha</label>
+          <input type="password" id="reg-pass" required minlength="4" placeholder="Mínimo 4 caracteres" />
+          <button type="submit" class="btn-primary full">Cadastrar e Começar</button>
+        </form>
+        <p id="auth-msg" class="msg"></p>
+      </div>
     </section>
 
-    <!-- DASHBOARD -->
+    <!-- ABA 1: SIMULADOS & QUESTÕES -->
     <section id="view-dashboard" class="hidden">
       <div class="grid-2">
         <div class="card">
-          <h2>Iniciar Novo Simulado</h2>
-          <label>Selecione a Prova / Banca</label>
-          <select id="select-exam">
-            <option value="ALL">Todas as provas (Simulado Misto)</option>
+          <h2>Central de Treino & Simulados</h2>
+          <p class="muted">Escolha entre fazer uma <strong>prova/simulado</strong> ou resolver <strong>apenas questões</strong> filtradas do seu banco de provas.</p>
+
+          <label>Modo de Prática</label>
+          <select id="select-mode" onchange="updateModeUI()">
+            <option value="simulado">Simulado Completo / Prova</option>
+            <option value="questoes">Apenas Questões (Banco Extraído das Provas)</option>
           </select>
 
-          <label>Filtrar por Disciplina</label>
+          <label>Prova de Origem</label>
+          <select id="select-exam">
+            <option value="ALL">Todas as provas cadastradas</option>
+          </select>
+
+          <label>Disciplina</label>
           <select id="select-discipline">
             <option value="ALL">Todas as disciplinas</option>
             <option value="Enfermagem">Conhecimentos Específicos (Enfermagem)</option>
@@ -74,27 +93,37 @@
             <option value="Geografia">Geografia do Brasil</option>
           </select>
 
-          <label>Quantidade de Questões</label>
-          <select id="select-limit">
-            <option value="10">10 questões (Treino Rápido)</option>
-            <option value="20">20 questões</option>
-            <option value="40">40 questões (Específica EsFCEx)</option>
-            <option value="50" selected>50 questões (Prova Completa CSM / EsFCEx)</option>
-            <option value="70">70 questões (Prova Completa EsFCEx)</option>
+          <label>Filtrar por Histórico de Respostas</label>
+          <select id="select-answer-filter">
+            <option value="ALL">Todas (Respondi e Não Respondi)</option>
+            <option value="UNANSWERED">Apenas Não Respondidas</option>
+            <option value="ANSWERED">Apenas Já Respondidas (e vice-versa)</option>
+            <option value="WRONG">Apenas Que Errei</option>
+            <option value="CORRECT">Apenas Que Acertei</option>
           </select>
 
-          <button class="btn-primary full" onclick="startQuiz()">Começar Simulado Agora</button>
+          <label>Quantidade de Questões</label>
+          <select id="select-limit">
+            <option value="10">10 questões</option>
+            <option value="20">20 questões</option>
+            <option value="40">40 questões</option>
+            <option value="50" selected>50 questões</option>
+            <option value="70">70 questões</option>
+            <option value="999">Todas disponíveis no filtro</option>
+          </select>
+
+          <button class="btn-primary full" onclick="startQuiz()">Iniciar Agora</button>
         </div>
 
         <div class="card">
-          <h2>Ranking do Grupo de Estudos</h2>
+          <h2>Ranking da Turma</h2>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>#</th>
                   <th>Estudante</th>
-                  <th>Simulados</th>
+                  <th>Treinos</th>
                   <th>Acertos</th>
                   <th>%</th>
                 </tr>
@@ -108,13 +137,13 @@
       </div>
 
       <div class="card mt-20">
-        <h2>Seu Histórico & Agenda de Revisão (D+7)</h2>
+        <h2>Seu Histórico & Revisão Espaçada (D+7)</h2>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Data</th>
-                <th>Prova</th>
+                <th>Modalidade / Prova</th>
                 <th>Acertos</th>
                 <th>Erros</th>
                 <th>Aproveitamento</th>
@@ -122,19 +151,88 @@
               </tr>
             </thead>
             <tbody id="history-body">
-              <tr><td colspan="6">Nenhum simulado realizado ainda.</td></tr>
+              <tr><td colspan="6">Nenhum treino realizado ainda.</td></tr>
             </tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <!-- AMBIENTE DE SIMULADO -->
+    <!-- ABA 2: PROVAS CADASTRADAS -->
+    <section id="view-exams" class="hidden card">
+      <div class="section-top">
+        <div>
+          <h2>Provas Alimentadas no Banco</h2>
+          <p class="muted">As questões da plataforma são buscadas diretamente das provas cadastradas aqui.</p>
+        </div>
+        <button class="btn-primary" onclick="showView('import')">+ Nova Prova / Anexar Arquivo</button>
+      </div>
+      <div id="exams-catalog-list" class="exams-grid mt-20">
+        <p class="muted">Carregando provas...</p>
+      </div>
+    </section>
+
+    <!-- ABA 3: IMPORTADOR (ANEXAR ARQUIVO JSON OU PROVA COMPLETA) -->
+    <section id="view-import" class="hidden card">
+      <h2>Importar Prova ou Arquivo JSON</h2>
+      <p class="muted">Anexe um arquivo <strong>.json</strong> (ou de texto/prova completa), escolha se deseja informar o gabarito ou deixar para o <strong>Gemini resolver quando não houver gabarito</strong>.</p>
+
+      <div class="import-options grid-2">
+        <div>
+          <label>Tipo de Envio</label>
+          <select id="import-type" onchange="toggleImportMode()">
+            <option value="json_file">Anexar Arquivo JSON (.json)</option>
+            <option value="full_exam_text">Anexar Prova Completa (Arquivo .txt/.json ou Texto)</option>
+          </select>
+        </div>
+        <div>
+          <label>Gabarito Oficial</label>
+          <select id="has-gabarito" onchange="toggleGabaritoField()">
+            <option value="yes">Com Gabarito (marcar letras para cada questão)</option>
+            <option value="no_ai">Sem Gabarito — Gemini assume e resolve</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-2 mt-10">
+        <div>
+          <label>Título / Identificação da Prova</label>
+          <input type="text" id="meta-exam-title" placeholder="ex: EsFCEx 2025 - Enfermagem ou CP-CSM-S 2026" />
+        </div>
+        <div>
+          <label>Banca / Ano</label>
+          <input type="text" id="meta-exam-banca" placeholder="ex: EsFCEx / Vunesp 2025" />
+        </div>
+      </div>
+
+      <div id="gabarito-manual-box" class="mt-10">
+        <label>Gabarito para Marcar (ex: 1-A, 2-C, 3-D ou sequência ABCDE...)</label>
+        <input type="text" id="input-gabarito-seq" placeholder="Ex: 1=C, 2=B, 3=D, 4=C, 5=C... ou deixe vazio se já estiver no JSON" />
+      </div>
+
+      <div class="mt-10">
+        <label>Anexar Arquivo da Prova / JSON</label>
+        <input type="file" id="file-upload" accept=".json,.txt,.md,.csv" onchange="handleFileSelected(event)" />
+        <small id="file-status" class="muted">Nenhum arquivo selecionado.</small>
+      </div>
+
+      <div id="raw-text-box" class="hidden mt-10">
+        <label>Texto / Conteúdo da Prova Completa (caso cole direto)</label>
+        <textarea id="raw-exam-text" rows="10" placeholder="Cole aqui o texto integral da prova ou JSON..."></textarea>
+      </div>
+
+      <div class="quiz-footer mt-20">
+        <button id="btn-import" class="btn-primary" onclick="processAndImport()">Processar e Salvar no Google Sheets</button>
+      </div>
+      <p id="import-msg" class="msg"></p>
+    </section>
+
+    <!-- AMBIENTE DE RESOLUÇÃO -->
     <section id="view-quiz" class="hidden">
       <div class="quiz-header card">
         <div>
-          <h2 id="quiz-title">Simulado</h2>
-          <span id="quiz-progress">Questão 1 de 50</span>
+          <h2 id="quiz-title">Treino</h2>
+          <span id="quiz-progress">Questão 1 de 10</span>
         </div>
         <div class="timer" id="quiz-timer">00:00</div>
       </div>
@@ -142,8 +240,8 @@
       <div id="quiz-container" class="card"></div>
 
       <div class="quiz-footer">
-        <button class="btn-outline" onclick="prevQuestion()">← Anterior</button>
-        <button class="btn-outline" onclick="nextQuestion()">Próxima →</button>
+        <button class="btn-outline-dark" onclick="prevQuestion()">← Anterior</button>
+        <button class="btn-outline-dark" onclick="nextQuestion()">Próxima →</button>
         <button class="btn-primary" onclick="finishQuiz()">Finalizar e Corrigir</button>
       </div>
     </section>
@@ -154,28 +252,21 @@
 
       <div class="card mt-20 gemini-box">
         <div class="gemini-header">
-          <h2>Recapitulação Comentada com Gemini AI</h2>
+          <div>
+            <h2>Recapitulação Comentada com Gemini</h2>
+            <p class="muted">Explica o motivo da resposta correta, analisa o que você marcou e aponta o fundamento da banca.</p>
+          </div>
           <button id="btn-gemini" class="btn-primary" onclick="requestGeminiExplanation()">
-            Explicar Erros e Gabarito com IA
+            Gerar Recapitulação com Gemini
           </button>
         </div>
-        <p class="muted">O preceptor virtual analisa suas respostas erradas (ou selecionadas) e explica o fundamento técnico de cada questão.</p>
-        <div id="gemini-output" class="gemini-content"></div>
+        <div id="gemini-output" class="gemini-content">Clique em "Gerar Recapitulação com Gemini" para ver a análise detalhada.</div>
       </div>
 
       <div class="card mt-20">
-        <h3>Gabarito Detalhado</h3>
+        <h3>Espelho de Respostas & Gabarito</h3>
         <div id="gabarito-list"></div>
       </div>
-    </section>
-
-    <!-- IMPORTADOR JSON EM LOTE -->
-    <section id="view-import" class="hidden card">
-      <h2>Importar Pacote de Questões para o Google Sheets</h2>
-      <p class="muted">Cole abaixo o JSON estruturado da prova para alimentar o banco de dados na nuvem automaticamente.</p>
-      <textarea id="import-json" rows="12" placeholder='{"exam": {...}, "questions": [...]}'></textarea>
-      <button class="btn-primary mt-10" onclick="importBatch()">Enviar para Planilha</button>
-      <p id="import-msg" class="msg"></p>
     </section>
   </main>
 
