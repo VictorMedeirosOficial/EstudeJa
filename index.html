@@ -172,23 +172,23 @@
       </div>
     </section>
 
-    <!-- ABA 3: IMPORTADOR (SUPORTE DIRETO A PDF, JSON E TEXTO) -->
+    <!-- ABA 3: IMPORTADOR VERSÁTIL (PROVA + GABARITO EM ARQUIVO OU TEXTO) -->
     <section id="view-import" class="hidden card">
-      <h2>Importar Prova (PDF, JSON ou Texto)</h2>
-      <p class="muted">Anexe diretamente o arquivo <strong>.pdf</strong> da prova, um arquivo <strong>.json</strong> ou <strong>.txt</strong>. Escolha se deseja informar o gabarito ou deixar para o <strong>Gemini resolver quando não houver gabarito</strong>.</p>
+      <h2>Importar Prova & Gabarito (PDF, JSON ou Texto)</h2>
+      <p class="muted">Anexe a prova (<strong>.pdf</strong>, <strong>.json</strong> ou <strong>.txt</strong>). Se o PDF for escaneado/imagem, use o botão <strong>Extrair PDF com Gemini</strong>.</p>
 
       <div class="import-options grid-2">
         <div>
-          <label>Tipo de Envio</label>
+          <label>Tipo de Envio da Prova</label>
           <select id="import-type" onchange="toggleImportMode()">
             <option value="full_exam_text">Anexar Prova Completa (PDF, TXT ou Texto)</option>
-            <option value="json_file">Anexar Arquivo JSON (.json)</option>
+            <option value="json_file">Anexar Arquivo JSON Estruturado (.json)</option>
           </select>
         </div>
         <div>
-          <label>Gabarito Oficial</label>
+          <label>Modo do Gabarito</label>
           <select id="has-gabarito" onchange="toggleGabaritoField()">
-            <option value="yes">Com Gabarito (marcar letras ou anexo de gabarito)</option>
+            <option value="yes">Com Gabarito (anexar arquivo PDF/TXT/JSON ou digitar)</option>
             <option value="no_ai">Sem Gabarito — Gemini assume e resolve</option>
           </select>
         </div>
@@ -205,24 +205,33 @@
         </div>
       </div>
 
-      <div id="gabarito-manual-box" class="mt-10">
-        <label>Gabarito para Marcar (ex: 1-A, 2-C, 3-D ou sequência ABCDE...)</label>
-        <input type="text" id="input-gabarito-seq" placeholder="Ex: 1=C, 2=B, 3=D, 4=C, 5=C... ou deixe vazio se já estiver no JSON" />
+      <div class="grid-2 mt-10">
+        <div class="upload-box">
+          <label>1. Anexar Arquivo da Prova (PDF, JSON ou TXT)</label>
+          <input type="file" id="file-upload" accept=".pdf,.json,.txt,.md,.csv" onchange="handleFileSelected(event)" />
+          <small id="file-status" class="muted">Nenhum arquivo de prova selecionado.</small>
+        </div>
+
+        <div id="gabarito-file-box" class="upload-box">
+          <label>2. Anexar Arquivo do Gabarito (Opcional: PDF, JSON ou TXT)</label>
+          <input type="file" id="gabarito-upload" accept=".pdf,.json,.txt,.md,.csv" onchange="handleGabaritoFileSelected(event)" />
+          <small id="gabarito-file-status" class="muted">Nenhum arquivo de gabarito anexado.</small>
+        </div>
       </div>
 
-      <div class="mt-10">
-        <label>Anexar Arquivo da Prova (PDF, JSON ou TXT)</label>
-        <input type="file" id="file-upload" accept=".pdf,.json,.txt,.md,.csv" onchange="handleFileSelected(event)" />
-        <small id="file-status" class="muted">Nenhum arquivo selecionado.</small>
+      <div id="gabarito-manual-box" class="mt-10">
+        <label>Gabarito Extraído / Manual (editável — aceita "1-A, 2-C", "01 A", "Q1 C" ou sequência "ABCDE...")</label>
+        <textarea id="input-gabarito-seq" rows="3" placeholder="Ao anexar um PDF/TXT de gabarito, os pares extraídos aparecem aqui (ou digite ex: 1-C, 2-B, 3-D, 4-C...)"></textarea>
       </div>
 
       <div id="raw-text-box" class="mt-10">
         <label>Pré-visualização / Texto Extraído da Prova (editável antes de salvar)</label>
-        <textarea id="raw-exam-text" rows="10" placeholder="Ao anexar um PDF ou TXT, o texto extraído aparecerá aqui automaticamente (ou você pode colar direto)..."></textarea>
+        <textarea id="raw-exam-text" rows="10" placeholder="Ao anexar um PDF, JSON ou TXT da prova, o conteúdo aparece aqui automaticamente..."></textarea>
       </div>
 
       <div class="quiz-footer mt-20">
         <button id="btn-import" class="btn-primary" onclick="processAndImport()">Processar e Salvar no Google Sheets</button>
+        <button id="btn-ocr-gemini" class="btn-outline-dark" type="button" onclick="extractPdfWithGemini()">Extrair PDF com Gemini (Escaneado/Imagem)</button>
       </div>
       <p id="import-msg" class="msg"></p>
     </section>
