@@ -1,6 +1,6 @@
 /**
- * ESTUDEJÁ - BACK-END (GOOGLE APPS SCRIPT)
- * Integração: Google Sheets + GitHub Pages + Gemini API
+ * ESTUDEJÁ v3 - BACK-END (GOOGLE APPS SCRIPT)
+ * Integração: Google Sheets + GitHub Pages + Gemini API (com fallback de modelo)
  */
 
 const SHEET_NAMES = {
@@ -10,12 +10,8 @@ const SHEET_NAMES = {
   RESULTS: 'Resultados'
 };
 
-// ============================================================================
-// 1. SETUP INICIAL DA PLANILHA (Execute esta função 1 vez pelo editor)
-// ============================================================================
 function configurarPlanilha() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  
   const schemas = {
     [SHEET_NAMES.USERS]: ['ID_Usuario', 'Nome', 'Usuario', 'Email', 'Senha_Hash', 'Perfil', 'Data_Cadastro'],
     [SHEET_NAMES.EXAMS]: ['ID_Prova', 'Titulo', 'Banca', 'Ano', 'Cargo', 'Area', 'Total_Questoes', 'Status'],
@@ -25,9 +21,7 @@ function configurarPlanilha() {
 
   for (const [name, headers] of Object.entries(schemas)) {
     let sheet = ss.getSheetByName(name);
-    if (!sheet) {
-      sheet = ss.insertSheet(name);
-    }
+    if (!sheet) sheet = ss.insertSheet(name);
     if (sheet.getLastRow() === 0) {
       sheet.appendRow(headers);
       sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#0f766e').setFontColor('#ffffff');
@@ -36,16 +30,8 @@ function configurarPlanilha() {
   }
 }
 
-// ============================================================================
-// 2. ROTEAMENTO HTTP (GET e POST)
-// ============================================================================
-function doGet(e) {
-  return handleRequest(e);
-}
-
-function doPost(e) {
-  return handleRequest(e);
-}
+function doGet(e) { return handleRequest(e); }
+function doPost(e) { return handleRequest(e); }
 
 function handleRequest(e) {
   try {
@@ -78,6 +64,9 @@ function handleRequest(e) {
       case 'explainWithGemini':
         result = explainWithGemini(payload);
         break;
+      case 'resolveMissingAnswers':
+        result = resolveMissingAnswers(payload);
+        break;
       case 'getDashboardData':
         result = getDashboardData(payload.id_usuario);
         break;
@@ -91,7 +80,6 @@ function handleRequest(e) {
     return ContentService
       .createTextOutput(JSON.stringify(result))
       .setMimeType(ContentService.MimeType.JSON);
-
   } catch (err) {
     return ContentService
       .createTextOutput(JSON.stringify({ success: false, message: 'Erro interno: ' + err.message }))
@@ -99,9 +87,6 @@ function handleRequest(e) {
   }
 }
 
-// ============================================================================
-// 3. AUTENTICAÇÃO (CADASTRO E LOGIN POR USUÁRIO OU E-MAIL)
-// ============================================================================
 function hashPassword(password) {
   const salt = 'ESTUDEJA_SALT_2026_SAUDE';
   const rawHash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + password);
@@ -179,25 +164,32 @@ function loginUser(data) {
   return { success: false, message: 'Usuário/e-mail ou senha incorretos.' };
 }
 
-// ============================================================================
-// 4. CATÁLOGO DE PROVAS, QUESTÕES E IMPORTAÇÃO EM LOTE
-// ============================================================================
 function getExams() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(SHEET_NAMES.EXAMS);
-  const rows = sheet.getDataRange().getValues();
-  const exams = [];
+  const examSheet = ss.getSheetByName(SHEET_NAMES.EXAMS);
+  const qSheet = ss.getSheetByName(SHEET_NAMES.QUESTIONS);
 
-  for (let i = 1; i < rows.length; i++) {
-    if (rows[i][7] === 'ATIVA' || !rows[i][7]) {
+  const examRows = examSheet.getDataRange().getValues();
+  const qRows = qSheet.getDataRange().getValues();
+
+  const countsByExam = {};
+  for (let i = 1; i < qRows.length; i++) {
+    const pid = String(qRows[i][1]);
+    countsByExam[pid] = (countsByExam[pid] || 0) + 1;
+  }
+
+  const exams = [];
+  for (let i = 1; i < examRows.length; i++) {
+    const pid = String(examRows[i][0]);
+    if (pid && (examRows[i][7] === 'ATIVA' || !examRows[i][7])) {
       exams.push({
-        id_prova: rows[i][0],
-        titulo: rows[i][1],
-        banca: rows[i][2],
-        ano: rows[i][3],
-        cargo: rows[i][4],
-        area: rows[i][5],
-        total_questoes: rows[i][6]
+        id_prova: pid,
+        titulo: examRows[i][1],
+        banca: examRows[i][2],
+        ano: examRows[i][3],
+        cargo: examRows[i][4],
+        area: examRows[i][5],
+        total_questoes: countsByExam[pid] || examRows[i][6] || 0
       });
     }
   }
@@ -228,7 +220,7 @@ function getQuestions(idProva, disciplina) {
           D: rows[i][8],
           E: rows[i][9]
         },
-        gabarito: String(rows[i][10]).trim().toUpperCase(),
+        gabarito: String(rows[i][10] || '').trim().toUpperCase(),
         comentario_base: rows[i][11] || ''
       });
     }
@@ -243,33 +235,51 @@ function importQuestionsBatch(payload) {
 
   if (payload.exam) {
     const e = payload.exam;
-    examSheet.appendRow([e.id_prova, e.titulo, e.banca, e.ano, e.cargo, e.area, e.total_questoes, 'ATIVA']);
+    const examRows = examSheet.getDataRange().getValues();
+    let exists = false;
+    for (let i = 1; i < examRows.length; i++) {
+      if (String(examRows[i][0]) === String(e.id_prova)) {
+        exists = true;
+        break;
+      }
+    }
+    if (!exists) {
+      examSheet.appendRow([
+        e.id_prova,
+        e.titulo || e.id_prova,
+        e.banca || 'Banca',
+        e.ano || new Date().getFullYear(),
+        e.cargo || 'Enfermeiro',
+        e.area || 'Enfermagem',
+        e.total_questoes || (payload.questions ? payload.questions.length : 0),
+        'ATIVA'
+      ]);
+    }
   }
 
+  let importedCount = 0;
   if (payload.questions && payload.questions.length > 0) {
-    const rowsToAdd = payload.questions.map(q => [
-      q.id_questao,
-      q.id_prova,
-      q.numero,
-      q.disciplina,
-      q.enunciado,
-      q.alt_a,
-      q.alt_b,
-      q.alt_c,
-      q.alt_d,
-      q.alt_e,
-      q.gabarito,
+    const rowsToAdd = payload.questions.map((q, idx) => [
+      q.id_questao || (payload.exam ? payload.exam.id_prova + '-' + (q.numero || idx + 1) : 'Q-' + new Date().getTime() + '-' + idx),
+      q.id_prova || (payload.exam ? payload.exam.id_prova : 'PROVA-GERAL'),
+      q.numero || (idx + 1),
+      q.disciplina || 'Enfermagem',
+      q.enunciado || '',
+      q.alt_a || '',
+      q.alt_b || '',
+      q.alt_c || '',
+      q.alt_d || '',
+      q.alt_e || '',
+      q.gabarito ? String(q.gabarito).trim().toUpperCase() : '',
       q.comentario_base || ''
     ]);
     qSheet.getRange(qSheet.getLastRow() + 1, 1, rowsToAdd.length, 12).setValues(rowsToAdd);
+    importedCount = rowsToAdd.length;
   }
 
-  return { success: true, imported: payload.questions ? payload.questions.length : 0 };
+  return { success: true, imported: importedCount };
 }
 
-// ============================================================================
-// 5. SUBMISSÃO DE SIMULADO, REVISÃO D+7 E RANKING
-// ============================================================================
 function submitExam(data) {
   const { id_usuario, nome_usuario, id_prova, titulo_prova, acertos, erros, percentual, respostas } = data;
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -305,6 +315,7 @@ function getDashboardData(idUsuario) {
 
   const historico = [];
   const rankingMap = {};
+  const answeredMap = {};
 
   for (let i = 1; i < rows.length; i++) {
     const uid = rows[i][1];
@@ -329,6 +340,15 @@ function getDashboardData(idUsuario) {
         percentual: rows[i][8],
         revisao_d7: rows[i][10]
       });
+
+      try {
+        const respArr = JSON.parse(rows[i][9] || '[]');
+        respArr.forEach(item => {
+          if (item.id && item.m && item.m !== 'EM BRANCO') {
+            answeredMap[item.id] = item.ok ? 'CORRETA' : 'ERRADA';
+          }
+        });
+      } catch (e) {}
     }
   }
 
@@ -342,35 +362,29 @@ function getDashboardData(idUsuario) {
     }))
     .sort((a, b) => b.acertos - a.acertos);
 
-  return { success: true, historico: historico.reverse(), ranking };
+  return { success: true, historico: historico.reverse(), ranking, answeredMap };
 }
 
-// ============================================================================
-// 6. INTEGRAÇÃO COM A API DO GEMINI (RECAPITULAÇÃO COMENTADA)
-// ============================================================================
-function explainWithGemini(data) {
-  const apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+// Consulta Gemini tentando modelos em ordem de preferência para evitar erro 404 por modelo descontinuado
+function callGeminiRaw(promptText) {
+  const props = PropertiesService.getScriptProperties();
+  const apiKey = props.getProperty('GEMINI_API_KEY');
   if (!apiKey) {
-    return {
-      success: false,
-      message: 'Chave GEMINI_API_KEY não configurada nas Propriedades do Script no Apps Script.'
-    };
+    throw new Error('Chave GEMINI_API_KEY não configurada nas Propriedades do Script.');
   }
 
-  const { questoes_revisao } = data;
-  const prompt = `Você é um preceptor especialista em concursos militares e residências em Enfermagem e Saúde (bancas EsFCEx e CSM/Marinha).
-Analise as questões abaixo que o candidato acabou de resolver em um simulado na plataforma EstudeJá.
-Para CADA questão:
-1. Explique de forma objetiva e didática por que a alternativa do gabarito oficial está correta (citando a base teórica: protocolos do Ministério da Saúde, ANVISA, COFEN, Brunner & Suddarth, Potter & Perry, Wong, etc.).
-2. Explique sucintamente o erro da alternativa marcada pelo candidato (caso ele tenha errado) ou reforce a pegadinha clássica da banca (caso tenha acertado).
-3. Dê uma dica rápida de memorização para a prova.
+  const configuredModel = (props.getProperty('GEMINI_MODEL') || '').trim();
+  const candidateModels = [
+    configuredModel,
+    'gemini-3.8-flash',
+    'gemini-3.0-flash',
+    'gemini-2.5-flash',
+    'gemini-2.0-flash'
+  ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
-Use formatação limpa em tópicos. Questões:\n\n` + JSON.stringify(questoes_revisao, null, 2);
-
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + apiKey;
   const payload = {
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: { temperature: 0.3 }
+    contents: [{ parts: [{ text: promptText }] }],
+    generationConfig: { temperature: 0.2 }
   };
 
   const options = {
@@ -380,18 +394,67 @@ Use formatação limpa em tópicos. Questões:\n\n` + JSON.stringify(questoes_re
     muteHttpExceptions: true
   };
 
-  const response = UrlFetchApp.fetch(url, options);
-  const json = JSON.parse(response.getContentText());
+  let lastErrorText = '';
 
-  if (json.candidates && json.candidates[0] && json.candidates[0].content) {
-    return {
-      success: true,
-      explanation: json.candidates[0].content.parts[0].text
-    };
-  } else {
-    return {
-      success: false,
-      message: 'Falha ao consultar Gemini: ' + response.getContentText()
-    };
+  for (let i = 0; i < candidateModels.length; i++) {
+    const modelName = candidateModels[i].replace(/^models\//, '');
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + apiKey;
+    const response = UrlFetchApp.fetch(url, options);
+    const code = response.getResponseCode();
+    const bodyText = response.getContentText();
+
+    if (code >= 200 && code < 300) {
+      const json = JSON.parse(bodyText);
+      if (json.candidates && json.candidates[0] && json.candidates[0].content) {
+        return json.candidates[0].content.parts[0].text;
+      }
+    }
+
+    lastErrorText = '[' + modelName + ' - HTTP ' + code + '] ' + bodyText;
+
+    // Só tenta próximo modelo se o atual não for encontrado (404) ou não estiver disponível
+    if (code !== 404 && bodyText.indexOf('NOT_FOUND') === -1 && bodyText.indexOf('no longer available') === -1) {
+      break;
+    }
+  }
+
+  throw new Error('Falha ao consultar Gemini: ' + lastErrorText);
+}
+
+function resolveMissingAnswers(data) {
+  try {
+    const { questoes_sem_gabarito } = data;
+    const prompt = `Você é um especialista em concursos militares e residências em Enfermagem (EsFCEx e CSM/Marinha).
+Para cada questão abaixo que está sem gabarito oficial, determine a alternativa correta (A, B, C, D ou E) e uma justificativa técnica curta.
+Responda EXCLUSIVAMENTE com um JSON válido no formato:
+{"resolucoes": [{"id_questao": "...", "gabarito": "A", "justificativa": "..."}]}
+
+Questões:\n` + JSON.stringify(questoes_sem_gabarito, null, 2);
+
+    const rawText = callGeminiRaw(prompt);
+    const cleanJson = rawText.replace(/```json|```/g, '').trim();
+    const parsed = JSON.parse(cleanJson);
+    return { success: true, resolucoes: parsed.resolucoes || [] };
+  } catch (err) {
+    return { success: false, message: err.message };
+  }
+}
+
+function explainWithGemini(data) {
+  try {
+    const { questoes_revisao } = data;
+    const prompt = `Você é um preceptor especialista em concursos militares e residências em Enfermagem e Saúde (bancas EsFCEx e CSM/Marinha).
+Analise as questões abaixo que o candidato acabou de resolver no EstudeJá.
+Para CADA questão:
+1. Indique e explique de forma objetiva por que a alternativa correta está certa (citando referências clássicas como Brunner & Suddarth, Potter & Perry, Wong, Knobel, Kurcgant, COFEN, ANVISA e Ministério da Saúde).
+2. Aponte por que a alternativa marcada pelo candidato está incorreta (se errou) ou destaque a pegadinha principal (se acertou).
+3. Dê uma dica rápida de memorização.
+
+Questões:\n\n` + JSON.stringify(questoes_revisao, null, 2);
+
+    const explanation = callGeminiRaw(prompt);
+    return { success: true, explanation };
+  } catch (err) {
+    return { success: false, message: err.message };
   }
 }
