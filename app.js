@@ -188,7 +188,7 @@ async function startQuiz() {
   }
 
   let pool = res.questions.filter(q => {
-    const status = answeredMap[q.id_questao]; // 'CORRETA', 'ERRADA' ou undefined
+    const status = answeredMap[q.id_questao];
     const foiRespondida = Boolean(status);
     if (answerFilter === 'UNANSWERED') return !foiRespondida;
     if (answerFilter === 'ANSWERED') return foiRespondida;
@@ -270,7 +270,6 @@ function nextQuestion() {
 async function finishQuiz() {
   clearInterval(timerInterval);
 
-  // Verifica se há questões sem gabarito para o Gemini resolver automaticamente
   const semGab = quizQuestions.filter(q => !q.gabarito || q.gabarito === 'IA' || q.gabarito === '?');
   if (semGab.length > 0) {
     document.getElementById('result-summary').innerHTML = '<h2>Gemini resolvendo questões sem gabarito...</h2>';
@@ -383,14 +382,59 @@ function toggleGabaritoField() {
   document.getElementById('gabarito-manual-box').classList.toggle('hidden', hasGab !== 'yes');
 }
 
-function handleFileSelected(event) {
+async function extractTextFromPdf(arrayBuffer) {
+  if (!window.pdfjsLib) {
+    throw new Error('Biblioteca PDF.js não carregada. Verifique sua conexão com a internet.');
+  }
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  let fullText = '';
+  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+    const page = await pdf.getPage(pageNum);
+    const textContent = await page.getTextContent();
+    let lastY = null;
+    let pageStr = '';
+    for (const item of textContent.items) {
+      const currentY = item.transform ? item.transform[5] : null;
+      if (lastY !== null && currentY !== null && Math.abs(currentY - lastY) > 5) {
+        pageStr += '\n';
+      } else if (pageStr.length > 0 && !pageStr.endsWith(' ') && !pageStr.endsWith('\n')) {
+        pageStr += ' ';
+      }
+      pageStr += item.str;
+      lastY = currentY;
+    }
+    fullText += pageStr + '\n\n';
+  }
+  return fullText;
+}
+
+async function handleFileSelected(event) {
   const file = event.target.files[0];
   if (!file) return;
-  document.getElementById('file-status').textContent = `Arquivo anexado: ${file.name}`;
+  const statusEl = document.getElementById('file-status');
+  const rawBox = document.getElementById('raw-exam-text');
+  const importTypeSel = document.getElementById('import-type');
+
+  if (file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf') {
+    statusEl.textContent = `Lendo PDF "${file.name}"... aguarde...`;
+    importTypeSel.value = 'full_exam_text';
+    toggleImportMode();
+    try {
+      const buffer = await file.arrayBuffer();
+      const extracted = await extractTextFromPdf(buffer);
+      uploadedFileContent = extracted;
+      if (rawBox) rawBox.value = extracted;
+      statusEl.textContent = `PDF processado com sucesso: ${file.name} (${extracted.length} caracteres extraídos).`;
+    } catch (err) {
+      statusEl.textContent = `Erro ao ler PDF: ${err.message}`;
+    }
+    return;
+  }
+
+  statusEl.textContent = `Arquivo anexado: ${file.name}`;
   const reader = new FileReader();
   reader.onload = (e) => {
     uploadedFileContent = e.target.result;
-    const rawBox = document.getElementById('raw-exam-text');
     if (rawBox) rawBox.value = uploadedFileContent;
   };
   reader.readAsText(file);
@@ -458,7 +502,7 @@ async function processAndImport() {
 
   const customTitle = document.getElementById('meta-exam-title').value.trim();
   const customBanca = document.getElementById('meta-exam-banca').value.trim();
-  const content = (uploadedFileContent || document.getElementById('raw-exam-text').value || '').trim();
+  const content = (document.getElementById('raw-exam-text').value || uploadedFileContent || '').trim();
 
   if (!content) {
     msg.style.color = '#b91c1c';
