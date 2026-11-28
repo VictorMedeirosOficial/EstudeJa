@@ -419,14 +419,14 @@ async function extractTextFromPdf(arrayBuffer) {
     for (const item of items) {
       const currentY = item.transform ? item.transform[5] : null;
       if (lastY !== null && currentY !== null && Math.abs(currentY - lastY) > 3) {
-        pageStr += '\\n';
-      } else if (pageStr.length > 0 && !pageStr.endsWith(' ') && !pageStr.endsWith('\\n')) {
+        pageStr += '\n';
+      } else if (pageStr.length > 0 && !pageStr.endsWith(' ') && !pageStr.endsWith('\n')) {
         pageStr += ' ';
       }
       pageStr += item.str;
       lastY = currentY;
     }
-    fullText += `\\n[PÁGINA ${pageNum}]\\n` + pageStr + '\\n';
+    if (pageStr.trim()) fullText += `\n[PÁGINA ${pageNum}]\n` + pageStr + '\n';
   }
   return fullText;
 }
@@ -483,9 +483,11 @@ async function handleFileSelected(event) {
     }
     toggleImportMode();
 
-    if (isPdf && trimmed.length < 100) {
-      statusEl.textContent = `PDF carregado (${Math.round(file.size / 1024)} KB), mas contém pouco texto selecionável. Use "Extrair PDF com Gemini" para OCR.`;
-      if (rawBox) rawBox.placeholder = 'Este PDF parece digitalizado ou contém pouco texto. Clique em "Extrair PDF com Gemini" para preencher esta pré-visualização.';
+    if (isPdf && trimmed.replace(/\[PÁGINA \d+\]/g, '').trim().length < 100) {
+      if (rawBox) rawBox.value = '';
+      uploadedFileContent = '';
+      statusEl.textContent = `PDF carregado (${Math.round(file.size / 1024)} KB), mas não há texto selecionável suficiente. Use "Extrair PDF com Gemini" para OCR.`;
+      if (rawBox) rawBox.placeholder = 'PDF escaneado ou sem camada de texto. Clique em "Extrair PDF com Gemini" para reconhecer o conteúdo.';
     } else {
       statusEl.textContent = `Prova carregada: ${file.name} (${trimmed.length} caracteres extraídos).`;
       if (rawBox) rawBox.placeholder = 'Confira e edite o texto extraído antes de processar.';
