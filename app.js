@@ -10,6 +10,7 @@ let timerInterval = null;
 let secondsElapsed = 0;
 let lastResultPayload = null;
 let uploadedFileContent = '';
+let lastSelectedPdfFile = null;
 
 window.onload = () => {
   if (currentUser) {
@@ -379,7 +380,9 @@ function toggleImportMode() {
 
 function toggleGabaritoField() {
   const hasGab = document.getElementById('has-gabarito').value;
-  document.getElementById('gabarito-manual-box').classList.toggle('hidden', hasGab !== 'yes');
+  const showGab = hasGab === 'yes';
+  document.getElementById('gabarito-manual-box').classList.toggle('hidden', !showGab);
+  document.getElementById('gabarito-file-box').classList.toggle('hidden', !showGab);
 }
 
 async function extractTextFromPdf(arrayBuffer) {
@@ -408,47 +411,171 @@ async function extractTextFromPdf(arrayBuffer) {
   return fullText;
 }
 
+async function readAnyFileContent(file) {
+  if (file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf') {
+    const buffer = await file.arrayBuffer();
+    return await extractTextFromPdf(buffer);
+  }
+  return await file.text();
+}
+
+async function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      resolve(base64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
 async function handleFileSelected(event) {
   const file = event.target.files[0];
   if (!file) return;
   const statusEl = document.getElementById('file-status');
   const rawBox = document.getElementById('raw-exam-text');
   const importTypeSel = document.getElementById('import-type');
+  const msgEl = document.getElementById('import-msg');
 
-  if (file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf') {
-    statusEl.textContent = `Lendo PDF "${file.name}"... aguarde...`;
-    importTypeSel.value = 'full_exam_text';
-    toggleImportMode();
-    try {
-      const buffer = await file.arrayBuffer();
-      const extracted = await extractTextFromPdf(buffer);
-      uploadedFileContent = extracted;
-      if (rawBox) rawBox.value = extracted;
-      statusEl.textContent = `PDF processado com sucesso: ${file.name} (${extracted.length} caracteres extraídos).`;
-    } catch (err) {
-      statusEl.textContent = `Erro ao ler PDF: ${err.message}`;
+  msgEl.textContent = '';
+  statusEl.textContent = `Lendo "${file.name}"...`;
+  try {
+    const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+    lastSelectedPdfFile = isPdf ? file : null;
+
+    const extracted = await readAnyFileContent(file);
+    const trimmed = (extracted || '').trim();
+    uploadedFileContent = trimmed;
+    if (rawBox) rawBox.value = trimmed;
+
+    if (file.name.toLowerCase().endsWith('.json')) {
+      importTypeSel.value = 'json_file';
+    } else {
+      importTypeSel.value = 'full_exam_text';
     }
+    toggleImportMode();
+
+    if (isPdf && trimmed.length < 100) {
+      statusEl.textContent = `PDF "${file.name}" tem pouco texto selecionável (${trimmed.length} caracteres — escaneado/imagem). Clique em "Extrair PDF com Gemini".`;
+    } else {
+      statusEl.textContent = `Prova carregada: ${file.name} (${trimmed.length} caracteres).`;
+    }
+  } catch (err) {
+    statusEl.textContent = `Erro ao ler prova: ${err.message}`;
+  }
+}
+
+async function extractPdfWithGemini() {
+  const msgEl = document.getElementById('import-msg');
+  const btnOcr = document.getElementById('btn-ocr-gemini');
+  const rawBox = document.getElementById('raw-exam-text');
+  const statusEl = document.getElementById('file-status');
+
+  if (!lastSelectedPdfFile) {
+    msgEl.style.color = '#b91c1c';
+    msgEl.textContent = 'Selecione primeiro um arquivo PDF no campo "Anexar Arquivo da Prova".';
     return;
   }
 
-  statusEl.textContent = `Arquivo anexado: ${file.name}`;
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    uploadedFileContent = e.target.result;
-    if (rawBox) rawBox.value = uploadedFileContent;
-  };
-  reader.readAsText(file);
+  btnOcr.disabled = true;
+  msgEl.style.color = '#0f766e';
+  msgEl.textContent = 'Enviando PDF ao Gemini para extrair o texto das questões...';
+
+  try {
+    const base64Data = await fileToBase64(lastSelectedPdfFile);
+    const res = await apiCall({
+      action: 'extractTextFromPdfBase64',
+      file_name: lastSelectedPdfFile.name,
+      mime_type: 'application/pdf',
+      base64_data: base64Data
+    });
+
+    btnOcr.disabled = false;
+    if (res.success && res.text) {
+      uploadedFileContent = res.text.trim();
+      if (rawBox) rawBox.value = uploadedFileContent;
+      statusEl.textContent = `Texto extraído via Gemini: ${lastSelectedPdfFile.name} (${uploadedFileContent.length} caracteres).`;
+      msgEl.style.color = '#15803d';
+      msgEl.textContent = 'Texto extraído com sucesso! Confira abaixo e clique em "Processar e Salvar no Google Sheets".';
+    } else {
+      msgEl.style.color = '#b91c1c';
+      msgEl.textContent = res.message || 'Não foi possível extrair o texto do PDF.';
+    }
+  } catch (err) {
+    btnOcr.disabled = false;
+    msgEl.style.color = '#b91c1c';
+    msgEl.textContent = 'Erro ao extrair PDF com Gemini: ' + err.message;
+  }
+}
+
+async function handleGabaritoFileSelected(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const statusEl = document.getElementById('gabarito-file-status');
+  const gabBox = document.getElementById('input-gabarito-seq');
+
+  statusEl.textContent = `Lendo gabarito "${file.name}"...`;
+  try {
+    const extracted = await readAnyFileContent(file);
+    const parsedMap = parseManualGabaritoMap(extracted);
+    const keys = Object.keys(parsedMap).map(Number).sort((a, b) => a - b);
+
+    if (keys.length > 0) {
+      gabBox.value = keys.map(k => `${k}-${parsedMap[k]}`).join(', ');
+      statusEl.textContent = `Gabarito carregado: ${keys.length} respostas identificadas em "${file.name}".`;
+    } else {
+      gabBox.value = extracted.trim();
+      statusEl.textContent = `Arquivo "${file.name}" carregado. Confira o formato abaixo.`;
+    }
+  } catch (err) {
+    statusEl.textContent = `Erro ao ler gabarito: ${err.message}`;
+  }
 }
 
 function parseManualGabaritoMap(seqStr) {
   const map = {};
   if (!seqStr || !seqStr.trim()) return map;
-  const pairs = seqStr.match(/(\d+)\s*[-:=]\s*([A-Ea-e])/g);
-  if (pairs) {
+
+  if (seqStr.trim().startsWith('{') || seqStr.trim().startsWith('[')) {
+    try {
+      const obj = JSON.parse(seqStr);
+      if (Array.isArray(obj)) {
+        obj.forEach((item, idx) => {
+          if (typeof item === 'string') map[idx + 1] = item.trim().toUpperCase();
+          else if (item && item.numero && item.gabarito) map[Number(item.numero)] = String(item.gabarito).trim().toUpperCase();
+        });
+        return map;
+      } else if (typeof obj === 'object') {
+        Object.entries(obj).forEach(([k, v]) => {
+          const num = Number(String(k).replace(/\D/g, ''));
+          if (num && typeof v === 'string') map[num] = v.trim().toUpperCase();
+        });
+        if (Object.keys(map).length > 0) return map;
+      }
+    } catch (e) {}
+  }
+
+  const pairs = seqStr.match(/(?:Q|QUEST[ÃA]O)?\s*0*(\d+)\s*[-:=.)\s]\s*(ANULADA|[A-Ea-eN])\b/gi);
+  if (pairs && pairs.length > 0) {
     pairs.forEach(p => {
-      const m = p.match(/(\d+)\s*[-:=]\s*([A-Ea-e])/);
-      if (m) map[Number(m[1])] = m[2].toUpperCase();
+      const m = p.match(/(?:Q|QUEST[ÃA]O)?\s*0*(\d+)\s*[-:=.)\s]\s*(ANULADA|[A-Ea-eN])\b/i);
+      if (m) {
+        const num = Number(m[1]);
+        const val = m[2].toUpperCase();
+        if (num > 0 && num <= 200) map[num] = val;
+      }
     });
+    return map;
+  }
+
+  const lettersOnly = seqStr.replace(/[^A-Ea-e]/g, '').toUpperCase();
+  if (lettersOnly.length >= 5) {
+    for (let i = 0; i < lettersOnly.length; i++) {
+      map[i + 1] = lettersOnly[i];
+    }
   }
   return map;
 }
@@ -502,7 +629,8 @@ async function processAndImport() {
 
   const customTitle = document.getElementById('meta-exam-title').value.trim();
   const customBanca = document.getElementById('meta-exam-banca').value.trim();
-  const content = (document.getElementById('raw-exam-text').value || uploadedFileContent || '').trim();
+  const rawVal = (document.getElementById('raw-exam-text') ? document.getElementById('raw-exam-text').value : '').trim();
+  const content = (rawVal || uploadedFileContent || '').trim();
 
   if (!content) {
     msg.style.color = '#b91c1c';
@@ -568,6 +696,7 @@ async function processAndImport() {
       msg.style.color = '#15803d';
       msg.textContent = `${res.imported} questões salvas na prova "${payload.exam.titulo}"!`;
       uploadedFileContent = '';
+      lastSelectedPdfFile = null;
       const examsRes = await apiCall({ action: 'getExams' });
       if (examsRes.success) allExams = examsRes.exams || [];
     } else {
