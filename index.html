@@ -172,23 +172,23 @@
       </div>
     </section>
 
-    <!-- ABA 3: IMPORTADOR (ANEXAR ARQUIVO JSON OU PROVA COMPLETA) -->
+    <!-- ABA 3: IMPORTADOR (SUPORTE DIRETO A PDF, JSON E TEXTO) -->
     <section id="view-import" class="hidden card">
-      <h2>Importar Prova ou Arquivo JSON</h2>
-      <p class="muted">Anexe um arquivo <strong>.json</strong> (ou de texto/prova completa), escolha se deseja informar o gabarito ou deixar para o <strong>Gemini resolver quando não houver gabarito</strong>.</p>
+      <h2>Importar Prova (PDF, JSON ou Texto)</h2>
+      <p class="muted">Anexe diretamente o arquivo <strong>.pdf</strong> da prova, um arquivo <strong>.json</strong> ou <strong>.txt</strong>. Escolha se deseja informar o gabarito ou deixar para o <strong>Gemini resolver quando não houver gabarito</strong>.</p>
 
       <div class="import-options grid-2">
         <div>
           <label>Tipo de Envio</label>
           <select id="import-type" onchange="toggleImportMode()">
+            <option value="full_exam_text">Anexar Prova Completa (PDF, TXT ou Texto)</option>
             <option value="json_file">Anexar Arquivo JSON (.json)</option>
-            <option value="full_exam_text">Anexar Prova Completa (Arquivo .txt/.json ou Texto)</option>
           </select>
         </div>
         <div>
           <label>Gabarito Oficial</label>
           <select id="has-gabarito" onchange="toggleGabaritoField()">
-            <option value="yes">Com Gabarito (marcar letras para cada questão)</option>
+            <option value="yes">Com Gabarito (marcar letras ou anexo de gabarito)</option>
             <option value="no_ai">Sem Gabarito — Gemini assume e resolve</option>
           </select>
         </div>
@@ -211,14 +211,14 @@
       </div>
 
       <div class="mt-10">
-        <label>Anexar Arquivo da Prova / JSON</label>
-        <input type="file" id="file-upload" accept=".json,.txt,.md,.csv" onchange="handleFileSelected(event)" />
+        <label>Anexar Arquivo da Prova (PDF, JSON ou TXT)</label>
+        <input type="file" id="file-upload" accept=".pdf,.json,.txt,.md,.csv" onchange="handleFileSelected(event)" />
         <small id="file-status" class="muted">Nenhum arquivo selecionado.</small>
       </div>
 
-      <div id="raw-text-box" class="hidden mt-10">
-        <label>Texto / Conteúdo da Prova Completa (caso cole direto)</label>
-        <textarea id="raw-exam-text" rows="10" placeholder="Cole aqui o texto integral da prova ou JSON..."></textarea>
+      <div id="raw-text-box" class="mt-10">
+        <label>Pré-visualização / Texto Extraído da Prova (editável antes de salvar)</label>
+        <textarea id="raw-exam-text" rows="10" placeholder="Ao anexar um PDF ou TXT, o texto extraído aparecerá aqui automaticamente (ou você pode colar direto)..."></textarea>
       </div>
 
       <div class="quiz-footer mt-20">
@@ -270,6 +270,12 @@
     </section>
   </main>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+  </script>
   <script src="app.js"></script>
 </body>
 </html>
