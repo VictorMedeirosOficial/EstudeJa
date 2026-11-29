@@ -1,6 +1,6 @@
 /**
- * ESTUDEJÁ v8 - ARENA & RPG GAMIFICADO (GOOGLE APPS SCRIPT)
- * Integração: Google Sheets + GitHub Pages + Gemini API
+ * ESTUDEJÁ v14 - BACK-END (GOOGLE APPS SCRIPT)
+ * Multiplayer em Tempo Real / Turnos (Salas compartilhadas entre integrantes novos e veteranos)
  */
 
 const SHEET_NAMES = {
@@ -8,8 +8,32 @@ const SHEET_NAMES = {
   EXAMS: 'Provas',
   QUESTIONS: 'Questoes',
   RESULTS: 'Resultados',
-  ARENA: 'Arena_Social'
+  ARENA: 'Arena_Social',
+  ROOMS: 'Arena_Salas'
 };
+
+const ADMIN_USERS = ['victor'];
+const ADMIN_EMAILS = ['victoremvasco02@gmail.com'];
+
+function isAdminIdentity(usuario, email) {
+  const u = String(usuario || '').trim().toLowerCase();
+  const e = String(email || '').trim().toLowerCase();
+  return ADMIN_USERS.indexOf(u) !== -1 || ADMIN_EMAILS.indexOf(e) !== -1;
+}
+
+function isUserIdAdmin(idUsuario) {
+  if (!idUsuario) return false;
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_NAMES.USERS);
+  if (!sheet) return false;
+  const rows = sheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) === String(idUsuario)) {
+      return isAdminIdentity(rows[i][2], rows[i][3]);
+    }
+  }
+  return false;
+}
 
 function configurarPlanilha() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -18,7 +42,8 @@ function configurarPlanilha() {
     [SHEET_NAMES.EXAMS]: ['ID_Prova', 'Titulo', 'Banca', 'Ano', 'Cargo', 'Area', 'Total_Questoes', 'Status'],
     [SHEET_NAMES.QUESTIONS]: ['ID_Questao', 'ID_Prova', 'Numero', 'Disciplina', 'Enunciado', 'Alt_A', 'Alt_B', 'Alt_C', 'Alt_D', 'Alt_E', 'Gabarito', 'Comentario_Base'],
     [SHEET_NAMES.RESULTS]: ['ID_Resultado', 'ID_Usuario', 'Nome_Usuario', 'ID_Prova', 'Titulo_Prova', 'Data', 'Acertos', 'Erros', 'Percentual', 'Respostas_JSON', 'Revisao_D7', 'Tempo_Total_Seg', 'Media_Seg_Questao'],
-    [SHEET_NAMES.ARENA]: ['ID_Interacao', 'De_ID', 'De_Nome', 'Para_ID', 'Para_Nome', 'Tipo', 'Mensagem', 'Data', 'Status']
+    [SHEET_NAMES.ARENA]: ['ID_Interacao', 'De_ID', 'De_Nome', 'Para_ID', 'Para_Nome', 'Tipo', 'Mensagem', 'Data', 'Status'],
+    [SHEET_NAMES.ROOMS]: ['ID_Sala', 'Nome_Sala', 'Criador_ID', 'Criador_Nome', 'Disciplina', 'Max_Jogadores', 'Status', 'Atualizado_Em', 'Estado_JSON']
   };
 
   for (const [name, headers] of Object.entries(schemas)) {
@@ -97,6 +122,21 @@ function handleRequest(e) {
       case 'sendArenaAction':
         result = sendArenaAction(payload);
         break;
+      case 'listArenaRooms':
+        result = listArenaRooms();
+        break;
+      case 'createArenaRoom':
+        result = createArenaRoom(payload);
+        break;
+      case 'joinArenaRoom':
+        result = joinArenaRoom(payload);
+        break;
+      case 'getArenaRoomState':
+        result = getArenaRoomState(payload.id_sala);
+        break;
+      case 'syncArenaRoomState':
+        result = syncArenaRoomState(payload);
+        break;
       default:
         result = { success: false, message: 'Ação inválida.' };
     }
@@ -158,6 +198,153 @@ function ensureUserColumns(sheet) {
   }
 }
 
+function ensureRoomsSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_NAMES.ROOMS);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES.ROOMS);
+    const headers = ['ID_Sala', 'Nome_Sala', 'Criador_ID', 'Criador_Nome', 'Disciplina', 'Max_Jogadores', 'Status', 'Atualizado_Em', 'Estado_JSON'];
+    sheet.appendRow(headers);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#0f766e').setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function listArenaRooms() {
+  const sheet = ensureRoomsSheet();
+  const rows = sheet.getDataRange().getValues();
+  const rooms = [];
+  for (let i = 1; i < rows.length; i++) {
+    if (!rows[i][0]) continue;
+    let st = {};
+    try { st = JSON.parse(rows[i][8] || '{}'); } catch (e) {}
+    const jogadores = Array.isArray(st.players) ? st.players : [];
+    rooms.push({
+      id_sala: rows[i][0],
+      nome_sala: rows[i][1],
+      criador_id: rows[i][2],
+      criador_nome: rows[i][3],
+      disciplina: rows[i][4] || 'ALL',
+      max_jogadores: Number(rows[i][5]) || 3,
+      jogadores_count: jogadores.length,
+      jogadores_nomes: jogadores.map(p => p.nome),
+      status: rows[i][6] || 'ABERTA',
+      atualizado_em: rows[i][7] || ''
+    });
+  }
+  return { success: true, rooms: rooms.reverse().slice(0, 20) };
+}
+
+function createArenaRoom(data) {
+  const sheet = ensureRoomsSheet();
+  const now = new Date();
+  const idSala = 'SALA-' + now.getTime();
+  const nomeSala = (data.nome_sala || '').trim() || ('Sala de ' + (data.criador_nome || 'Estudante'));
+  const maxJog = Math.min(3, Math.max(1, Number(data.max_jogadores) || 3));
+  const disc = data.disciplina || 'ALL';
+  const agoraStr = Utilities.formatDate(now, 'America/Fortaleza', 'dd/MM/yyyy HH:mm:ss');
+
+  const initialState = data.estado_inicial || {
+    players: [{
+      id: data.criador_id,
+      nome: data.criador_nome || 'Jogador 1',
+      isBot: false,
+      pos: 1,
+      pts: 100,
+      avatar: data.avatar || defaultAvatar()
+    }],
+    turnIndex: 0,
+    lastDice: null,
+    logs: ['🎲 Sala criada por ' + (data.criador_nome || 'Jogador 1') + '! Aguardando participantes.'],
+    chat: []
+  };
+
+  sheet.appendRow([
+    idSala, nomeSala, data.criador_id, data.criador_nome,
+    disc, maxJog, 'ABERTA', agoraStr, JSON.stringify(initialState)
+  ]);
+
+  return { success: true, id_sala: idSala, nome_sala: nomeSala, estado: initialState };
+}
+
+function joinArenaRoom(data) {
+  const sheet = ensureRoomsSheet();
+  const rows = sheet.getDataRange().getValues();
+  const idSala = String(data.id_sala || '').trim();
+  const uid = String(data.id_usuario || '').trim();
+
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) === idSala) {
+      const rowNum = i + 1;
+      const maxJog = Number(rows[i][5]) || 3;
+      let st = { players: [], turnIndex: 0, logs: [], chat: [] };
+      try { st = JSON.parse(rows[i][8] || '{}'); } catch (e) {}
+      if (!Array.isArray(st.players)) st.players = [];
+
+      const alreadyIn = st.players.some(p => String(p.id) === uid);
+      if (!alreadyIn) {
+        if (st.players.length >= maxJog) {
+          return { success: false, message: 'Esta sala já atingiu o limite de ' + maxJog + ' jogadores.' };
+        }
+        st.players.push({
+          id: uid,
+          nome: data.nome_usuario || 'Novo Integrante',
+          isBot: false,
+          pos: 1,
+          pts: 100,
+          avatar: data.avatar || defaultAvatar()
+        });
+        st.logs = st.logs || [];
+        st.logs.unshift('👋 ' + (data.nome_usuario || 'Novo Integrante') + ' entrou na sala!');
+      }
+
+      const agoraStr = Utilities.formatDate(new Date(), 'America/Fortaleza', 'dd/MM/yyyy HH:mm:ss');
+      sheet.getRange(rowNum, 8).setValue(agoraStr);
+      sheet.getRange(rowNum, 9).setValue(JSON.stringify(st));
+
+      return { success: true, id_sala: idSala, nome_sala: rows[i][1], disciplina: rows[i][4], estado: st };
+    }
+  }
+  return { success: false, message: 'Sala não encontrada.' };
+}
+
+function getArenaRoomState(idSala) {
+  const sheet = ensureRoomsSheet();
+  const rows = sheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) === String(idSala).trim()) {
+      let st = {};
+      try { st = JSON.parse(rows[i][8] || '{}'); } catch (e) {}
+      return {
+        success: true,
+        id_sala: rows[i][0],
+        nome_sala: rows[i][1],
+        disciplina: rows[i][4],
+        atualizado_em: rows[i][7],
+        estado: st
+      };
+    }
+  }
+  return { success: false, message: 'Sala não encontrada.' };
+}
+
+function syncArenaRoomState(data) {
+  const sheet = ensureRoomsSheet();
+  const rows = sheet.getDataRange().getValues();
+  const idSala = String(data.id_sala || '').trim();
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) === idSala) {
+      const rowNum = i + 1;
+      const agoraStr = Utilities.formatDate(new Date(), 'America/Fortaleza', 'dd/MM/yyyy HH:mm:ss');
+      sheet.getRange(rowNum, 8).setValue(agoraStr);
+      sheet.getRange(rowNum, 9).setValue(JSON.stringify(data.estado || {}));
+      return { success: true, atualizado_em: agoraStr };
+    }
+  }
+  return { success: false, message: 'Sala não encontrada para sincronizar.' };
+}
+
 function registerUser(data) {
   const { nome, usuario, email, senha } = data;
   if (!nome || !usuario || !email || !senha) {
@@ -183,7 +370,7 @@ function registerUser(data) {
 
   const idUsuario = 'USR-' + new Date().getTime();
   const senhaHash = hashPassword(senha);
-  const perfil = rows.length === 1 ? 'admin' : 'estudante';
+  const perfil = isAdminIdentity(userClean, emailClean) ? 'admin' : 'membro';
   const dataCadastro = Utilities.formatDate(new Date(), 'America/Fortaleza', 'dd/MM/yyyy HH:mm');
   const avatar = defaultAvatar();
   const trajeto = defaultTrajeto();
@@ -221,9 +408,9 @@ function loginUser(data) {
   const senhaHash = hashPassword(senha);
 
   for (let i = 1; i < rows.length; i++) {
-    const dbUser = String(rows[i][2]).toLowerCase();
-    const dbEmail = String(rows[i][3]).toLowerCase();
-    const dbHash = String(rows[i][4]);
+    const dbUser = String(rows[i][2]).trim().toLowerCase();
+    const dbEmail = String(rows[i][3]).trim().toLowerCase();
+    const dbHash = String(rows[i][4]).trim();
 
     if ((dbUser === loginClean || dbEmail === loginClean) && dbHash === senhaHash) {
       const xp = Number(rows[i][7]) || 0;
@@ -235,6 +422,8 @@ function loginUser(data) {
       try { if (rows[i][11]) trajeto = JSON.parse(rows[i][11]); } catch (e) {}
       try { if (rows[i][12]) conquistas = JSON.parse(rows[i][12]); } catch (e) {}
 
+      const perfilReal = isAdminIdentity(dbUser, dbEmail) ? 'admin' : 'membro';
+
       return {
         success: true,
         user: {
@@ -242,7 +431,7 @@ function loginUser(data) {
           nome: rows[i][1],
           usuario: rows[i][2],
           email: rows[i][3],
-          perfil: rows[i][5],
+          perfil: perfilReal,
           xp: xp,
           nivel: Number(rows[i][8]) || rank.level,
           titulo: rows[i][9] || rank.rankName,
@@ -367,6 +556,10 @@ function getQuestions(idProva, disciplina) {
 }
 
 function importQuestionsBatch(payload) {
+  if (!isUserIdAdmin(payload.id_usuario)) {
+    return { success: false, message: 'Acesso restrito: apenas o administrador pode importar provas.' };
+  }
+
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const examSheet = ss.getSheetByName(SHEET_NAMES.EXAMS);
   const qSheet = ss.getSheetByName(SHEET_NAMES.QUESTIONS);
@@ -631,19 +824,11 @@ function sendArenaAction(data) {
   const idInt = 'ARN-' + new Date().getTime();
   const dataStr = Utilities.formatDate(new Date(), 'America/Fortaleza', 'dd/MM/yyyy HH:mm');
   arenaSheet.appendRow([
-    idInt,
-    de_id,
-    de_nome,
-    para_id,
-    para_nome,
-    tipo || 'CUTUCADA',
-    mensagem || '',
-    dataStr,
-    'ATIVO'
+    idInt, de_id, de_nome, para_id, para_nome,
+    tipo || 'CUTUCADA', mensagem || '', dataStr, 'ATIVO'
   ]);
 
   saveProfileRPG({ id_usuario: de_id, xp_bonus: 10 });
-
   return { success: true, id: idInt };
 }
 
@@ -707,19 +892,10 @@ function callGeminiRaw(promptText) {
 
 function extractTextFromPdfBase64(data) {
   try {
-    if (!data || !data.base64_data) {
-      throw new Error('Arquivo PDF não recebido.');
-    }
+    if (!data || !data.base64_data) throw new Error('Arquivo PDF não recebido.');
     const extracted = callGeminiParts([
-      {
-        inline_data: {
-          mime_type: data.mime_type || 'application/pdf',
-          data: data.base64_data
-        }
-      },
-      {
-        text: 'Extraia o texto completo desta prova de concurso mantendo a numeração das questões e as alternativas (A, B, C, D, E) organizadas em linhas claras. Não resuma nem omita questões.'
-      }
+      { inline_data: { mime_type: data.mime_type || 'application/pdf', data: data.base64_data } },
+      { text: 'Extraia o texto completo desta prova de concurso mantendo a numeração das questões e as alternativas (A, B, C, D, E) organizadas em linhas claras. Não resuma nem omita questões.' }
     ]);
     return { success: true, text: extracted };
   } catch (err) {
