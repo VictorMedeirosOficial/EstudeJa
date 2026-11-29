@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EstudeJá | Simulados & Arena</title>
+  <title>EstudeJá | Simulados & Arena RPG</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230b132b'/%3E%3Cstop offset='100%25' stop-color='%231c2541'/%3E%3C/linearGradient%3E%3ClinearGradient id='shield' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2314b8a6'/%3E%3Cstop offset='100%25' stop-color='%230f766e'/%3E%3C/linearGradient%3E%3ClinearGradient id='gold' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fbbf24'/%3E%3Cstop offset='100%25' stop-color='%23f59e0b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23bg)'/%3E%3Cpath d='M32 8 L52 16 V31 C52 44 43 52 32 57 C21 52 12 44 12 31 V16 Z' fill='url(%23shield)' fill-opacity='0.22' stroke='url(%23shield)' stroke-width='2.5'/%3E%3Cpath d='M32 20 V44 M20 32 H44' stroke='%232dd4bf' stroke-width='6' stroke-linecap='round'/%3E%3Cpath d='M32 14 L39 22 H34.5 V29 H29.5 V22 H25 Z' fill='url(%23gold)'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -21,8 +21,6 @@
     </div>
 
     <div class="topbar-right">
-      <button id="btn-theme-toggle" class="btn-theme" type="button" onclick="toggleTheme()" title="Alternar modo Claro / Escuro">☀️ Claro</button>
-
       <div id="user-controls" class="nav-actions hidden">
         <button class="btn-nav" id="nav-dashboard" onclick="showView('dashboard')">🎯 Simulados</button>
         <button class="btn-nav" id="nav-exams" onclick="showView('exams')">📚 Provas</button>
@@ -35,7 +33,7 @@
   </header>
 
   <main class="container">
-    <!-- TELA DE LOGIN / CADASTRO (LIMPA E CENTRALIZADA) -->
+    <!-- TELA DE LOGIN / CADASTRO -->
     <section id="view-auth" class="auth-wrapper">
       <div class="card auth-card">
         <div class="auth-header">
@@ -73,7 +71,7 @@
       </div>
     </section>
 
-    <!-- ABA 1: INÍCIO / SIMULADOS (LIMPO E DIRETO) -->
+    <!-- ABA 1: INÍCIO / SIMULADOS -->
     <section id="view-dashboard" class="hidden">
       <div class="welcome-strip">
         <div>
@@ -165,33 +163,151 @@
       </div>
     </section>
 
-    <!-- ABA 2: ARENA (RANKING, BONECOS 3D, CUTUCAR E DESAFIAR) -->
+    <!-- ABA 2: ARENA (TABULEIRO 60 CASAS + QUIZ RÁPIDO + CHAT + RANKING) -->
     <section id="view-arena" class="hidden">
       <div class="card arena-hero mb-20">
         <div>
-          <span class="badge-pill badge-gold">⚔️ Arena EstudeJá</span>
-          <h2>Ranking, Bonecos 3D e Desafios</h2>
-          <p class="muted">Acompanhe o progresso dos colegas, cutuque quem parou de estudar e ganhe +10 XP por interação.</p>
+          <span class="badge-pill badge-gold">⚔️ Arena EstudeJá • Jogo & Duelos</span>
+          <h2>Tabuleiro de 60 Casas, Quiz Rápido & Chat</h2>
+          <p class="muted">Jogue sozinho ou com até 3 personagens, role o dado, enfrente prendas e propostas ou duele no Quiz Rápido!</p>
         </div>
-        <button class="btn-primary" onclick="loadArena()">🔄 Atualizar</button>
+        <div class="arena-subtabs">
+          <button id="subtab-board" class="btn-nav active-nav" onclick="switchArenaSubtab('board')">🎲 Tabuleiro 60 Casas</button>
+          <button id="subtab-quick" class="btn-nav" onclick="switchArenaSubtab('quick')">⚡ Quiz Rápido</button>
+          <button id="subtab-social" class="btn-nav" onclick="switchArenaSubtab('social')">🏆 Ranking & Mural</button>
+        </div>
       </div>
 
-      <div class="grid-2-wide">
-        <div class="card">
-          <h3>Jogadores na Arena</h3>
-          <div id="arena-players-grid" class="arena-grid mt-10">
-            <p class="muted">Carregando jogadores...</p>
+      <!-- SUB-ABA A: TABULEIRO 60 CASAS + CHAT -->
+      <div id="arena-panel-board">
+        <div class="card mb-20">
+          <div class="board-setup-bar">
+            <div class="setup-item">
+              <label>Jogadores na Partida (1 a 3)</label>
+              <select id="arena-player-count" onchange="initArenaBoardGame()">
+                <option value="1">1 Jogador (Solo — Sem Limitação)</option>
+                <option value="2" selected>2 Jogadores (Você vs Adversário)</option>
+                <option value="3">3 Jogadores (Trio na Arena)</option>
+              </select>
+            </div>
+            <div class="setup-item">
+              <label>Matéria das Questões</label>
+              <select id="arena-board-disc">
+                <option value="ALL">Todas as matérias</option>
+              </select>
+            </div>
+            <div class="setup-actions">
+              <button class="btn-primary" id="btn-roll-dice" onclick="rollArenaDice()">🎲 Rolar Dado</button>
+              <button class="btn-outline-dark" onclick="openChallengeModal()">⚔️ Desafiar Adversário</button>
+              <button class="btn-outline-dark" onclick="initArenaBoardGame()">🔄 Nova Partida</button>
+            </div>
           </div>
+
+          <!-- Placar dos Jogadores no Tabuleiro com Bonequinhos Animados -->
+          <div id="arena-turn-strip" class="turn-strip mt-10"></div>
         </div>
 
+        <div class="grid-2-wide">
+          <!-- TABULEIRO 60 CASAS -->
+          <div class="card board-60-card">
+            <div class="board-legend">
+              <span>🟢 Fácil</span>
+              <span>🔵 Média/Difícil</span>
+              <span>⚔️ Duelo</span>
+              <span>🎭 Prenda</span>
+              <span>🎁 Proposta/Baú</span>
+              <span>🏰 Casa 60 (Vitória)</span>
+            </div>
+            <div id="arena-60-grid" class="arena-60-grid mt-10"></div>
+          </div>
+
+          <!-- CHAT DA ARENA + LOG DA PARTIDA -->
+          <div class="card chat-panel">
+            <h3>💬 Chat da Arena</h3>
+            <div id="arena-chat-box" class="chat-messages">
+              <p class="muted">Converse com seus adversários e combine desafios!</p>
+            </div>
+            <form class="chat-form" onsubmit="sendArenaChat(event)">
+              <input type="text" id="arena-chat-input" placeholder="Digite sua mensagem ou provocação..." required />
+              <button type="submit" class="btn-primary btn-sm">Enviar</button>
+            </form>
+            <div class="mt-10">
+              <small class="muted"><strong>Log da Partida:</strong></small>
+              <div id="arena-game-log" class="game-log"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-ABA B: QUIZ RÁPIDO (DUELO POR ASSUNTO) -->
+      <div id="arena-panel-quick" class="hidden">
         <div class="card">
-          <h3>Mural de Cutucadas & Desafios</h3>
-          <div id="arena-feed-list" class="feed-list mt-10">
-            <p class="muted">Nenhuma interação recente.</p>
+          <h3>⚡ Quiz Rápido — Duelo por Assunto</h3>
+          <p class="muted">Você e o adversário escolhem o assunto. Quem acertar mais questões em 5 rodadas vence e ganha +100 XP!</p>
+
+          <div class="grid-2 mt-10">
+            <div>
+              <label>Escolha o Adversário</label>
+              <select id="quick-opponent">
+                <option value="BOT_TENENTE">Tenente Rival (IA)</option>
+              </select>
+            </div>
+            <div>
+              <label>Assunto Escolhido por Você</label>
+              <select id="quick-my-topic">
+                <option value="ALL">Todas as matérias</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2 mt-10">
+            <div>
+              <label>Assunto Escolhido pelo Adversário</label>
+              <select id="quick-opp-topic">
+                <option value="ALL">Aleatório / Todas</option>
+              </select>
+            </div>
+            <div style="display:flex; align-items:flex-end;">
+              <button class="btn-primary full" style="margin-top:0;" onclick="startQuickDuel()">⚡ Iniciar Quiz Rápido (5 Questões)</button>
+            </div>
+          </div>
+
+          <div id="quick-duel-stage" class="hidden mt-20">
+            <div class="duel-scoreboard" id="quick-duel-score"></div>
+            <div id="quick-duel-question" class="mt-10"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-ABA C: RANKING & MURAL SOCIAL -->
+      <div id="arena-panel-social" class="hidden">
+        <div class="grid-2-wide">
+          <div class="card">
+            <h3>🏆 Jogadores na Plataforma</h3>
+            <div id="arena-players-grid" class="arena-grid mt-10">
+              <p class="muted">Carregando jogadores...</p>
+            </div>
+          </div>
+          <div class="card">
+            <h3>📢 Mural de Cutucadas & Desafios</h3>
+            <div id="arena-feed-list" class="feed-list mt-10">
+              <p class="muted">Nenhuma interação recente.</p>
+            </div>
           </div>
         </div>
       </div>
     </section>
+
+    <!-- MODAL DE EVENTO DO TABULEIRO (QUESTÃO, DUELO, PRENDA OU PROPOSTA) -->
+    <div id="arena-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="modal-title">Evento do Tabuleiro</h3>
+          <span id="modal-badge" class="badge-pill">Casa</span>
+        </div>
+        <div id="modal-body"></div>
+        <div id="modal-footer" class="modal-footer"></div>
+      </div>
+    </div>
 
     <!-- ABA 3: PERFIL, AVATAR 3D, MEU TRAJETO RPG & TROFÉUS -->
     <section id="view-profile" class="hidden">
@@ -218,7 +334,7 @@
         <div class="card">
           <h3>🧙 Meu Avatar 3D & Título</h3>
           <div class="avatar-studio">
-            <div id="avatar-3d-preview" class="avatar-stage"></div>
+            <div id="avatar-3d-preview" class="avatar-stage avatar-idle"></div>
             <div class="avatar-controls">
               <label>Classe Base</label>
               <select id="av-classe" onchange="previewAvatar()">
@@ -288,7 +404,7 @@
         </div>
 
         <div class="card">
-          <h3>🗺️ Meu Trajeto — Tabuleiro RPG</h3>
+          <h3>🗺️ Meu Trajeto — Metas Pessoais</h3>
           <div class="grid-2">
             <div>
               <label>Nome da Jornada</label>
