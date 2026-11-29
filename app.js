@@ -268,25 +268,43 @@ function updateHudDisplay() {
   document.getElementById('kpi-board-step').textContent = `Casa ${casaAtual} de ${casas} (${totalFeitas}/${metaQ}q)`;
 }
 
+function refreshAllDisciplineDropdowns(questionsList) {
+  const setDisc = new Set(availableDisciplines || []);
+  if (Array.isArray(questionsList)) {
+    questionsList.forEach(q => {
+      const d = String(q.disciplina || '').trim();
+      if (d) setDisc.add(d);
+    });
+  }
+  availableDisciplines = Array.from(setDisc).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+  const dropdownIds = ['select-discipline', 'arena-board-disc', 'quick-my-topic', 'quick-opp-topic'];
+  dropdownIds.forEach(id => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const prev = sel.value || 'ALL';
+    sel.innerHTML = '<option value="ALL">Todas as matérias (Geral + Específicas)</option>';
+    availableDisciplines.forEach(d => {
+      sel.innerHTML += `<option value="${d}">${d}</option>`;
+    });
+    if (Array.from(sel.options).some(opt => opt.value === prev)) {
+      sel.value = prev;
+    }
+  });
+
+  const datalist = document.getElementById('disciplines-datalist');
+  if (datalist) {
+    datalist.innerHTML = availableDisciplines.map(d => `<option value="${d}"></option>`).join('');
+  }
+}
+
 async function populateDisciplinesFilter() {
-  const selDisc = document.getElementById('select-discipline');
-  const prevVal = selDisc.value || 'ALL';
   try {
     const qRes = await apiCall({ action: 'getQuestions', id_prova: 'ALL', disciplina: 'ALL' });
-    const setDisc = new Set();
     if (qRes.success && Array.isArray(qRes.questions)) {
-      qRes.questions.forEach(q => {
-        const d = String(q.disciplina || '').trim();
-        if (d) setDisc.add(d);
-      });
-    }
-    availableDisciplines = Array.from(setDisc).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    selDisc.innerHTML = '<option value="ALL">Todas as matérias (Geral + Específicas)</option>';
-    availableDisciplines.forEach(d => {
-      selDisc.innerHTML += `<option value="${d}">${d}</option>`;
-    });
-    if (Array.from(selDisc.options).some(opt => opt.value === prevVal)) {
-      selDisc.value = prevVal;
+      arenaQuestionBank = qRes.questions;
+      availableDisciplines = [];
+      refreshAllDisciplineDropdowns(qRes.questions);
     }
   } catch (err) {}
 }
@@ -1074,7 +1092,7 @@ function parseManualGabaritoMap(seqStr) {
   return map;
 }
 
-function parseQuestionsFromText(text, examId, gabMap, useAiWhenEmpty) {
+function parseQuestionsFromText(text, examId, gabMap, useAiWhenEmpty, customDiscipline) {
   const defaultGab = useAiWhenEmpty ? 'IA' : '';
   const blocks = text.split(/\n(?=\s*(?:QUEST[ÃA]O\s+)?\d+[.)\-]\s)/i);
   const questions = [];
@@ -1098,7 +1116,7 @@ function parseQuestionsFromText(text, examId, gabMap, useAiWhenEmpty) {
         id_questao: `${examId}-Q${numero}`,
         id_prova: examId,
         numero,
-        disciplina: 'Conhecimentos Gerais',
+        disciplina: customDiscipline || 'Conhecimentos Gerais',
         enunciado,
         alt_a: altA.trim(),
         alt_b: altB.trim(),
@@ -1123,6 +1141,7 @@ async function processAndImport() {
 
   const customTitle = document.getElementById('meta-exam-title').value.trim();
   const customBanca = document.getElementById('meta-exam-banca').value.trim();
+  const customDisc = (document.getElementById('meta-exam-discipline') ? document.getElementById('meta-exam-discipline').value : '').trim();
   const rawVal = (document.getElementById('raw-exam-text') ? document.getElementById('raw-exam-text').value : '').trim();
   const content = (rawVal || uploadedFileContent || '').trim();
 
@@ -1156,12 +1175,13 @@ async function processAndImport() {
       const questions = (parsed.questions || []).map((q, i) => ({
         ...q,
         id_prova: exam.id_prova,
+        disciplina: q.disciplina || customDisc || 'Conhecimentos Gerais',
         gabarito: gabMap[q.numero] || q.gabarito || (useAiWhenEmpty ? 'IA' : '')
       }));
       payload = { exam, questions };
     } else {
       const examId = 'PROVA-' + Date.now();
-      const questions = parseQuestionsFromText(content, examId, gabMap, useAiWhenEmpty);
+      const questions = parseQuestionsFromText(content, examId, gabMap, useAiWhenEmpty, customDisc);
       if (!questions.length) {
         throw new Error('Não foi possível identificar questões numeradas com alternativas A-E no texto.');
       }
@@ -1260,10 +1280,14 @@ function switchArenaSubtab(tab) {
 }
 
 async function ensureArenaQuestionsLoaded() {
-  if (arenaQuestionBank.length > 0) return arenaQuestionBank;
+  if (arenaQuestionBank.length > 0) {
+    refreshAllDisciplineDropdowns(arenaQuestionBank);
+    return arenaQuestionBank;
+  }
   const res = await apiCall({ action: 'getQuestions', id_prova: 'ALL', disciplina: 'ALL' });
   if (res.success && Array.isArray(res.questions)) {
     arenaQuestionBank = res.questions;
+    refreshAllDisciplineDropdowns(arenaQuestionBank);
   }
   return arenaQuestionBank;
 }
@@ -1337,27 +1361,9 @@ function renderArenaBoard60() {
     }).join('');
   }
 
-  const grid = document.getElementById('arena-60-grid');
-  if (!grid) return;
-
-  const iconMap = { facil: '🟢', desafio: '🔵', duelo: '⚔️', prenda: '🎭', proposta: '🎁', final: '🏰' };
-  let html = '';
-  for (let i = 1; i <= 60; i++) {
-    const t = arenaBoardState.boardTypes[i - 1] || 'facil';
-    const here = arenaBoardState.players.filter(p => p.pos === i);
-    const pawnsHtml = here.map(p => {
-      const cls = arenaBoardState.jumpingPlayerId === p.id ? 'pawn-jumping' : 'pawn-idle';
-      return `<span class="${cls}" title="${p.nome}">${buildAvatar3DSVG(p.avatar, 30)}</span>`;
-    }).join('');
-
-    html += `
-      <div class="tile-60 t-${t}">
-        <span>${i} ${iconMap[t]}</span>
-        <div class="tile-60-pawns">${pawnsHtml}</div>
-      </div>
-    `;
+  if (window.Arena3D && typeof window.Arena3D.renderBoard === 'function') {
+    window.Arena3D.renderBoard(arenaBoardState, buildAvatar3DSVG);
   }
-  grid.innerHTML = html;
 
   const logEl = document.getElementById('arena-game-log');
   if (logEl) logEl.innerHTML = arenaBoardState.logs.map(l => `<div>• ${l}</div>`).join('');
@@ -1424,6 +1430,9 @@ async function rollArenaDice() {
   if (!player || player.isBot) return;
 
   const dice = Math.floor(Math.random() * 6) + 1;
+  if (window.Arena3D && typeof window.Arena3D.animateDice === 'function') {
+    await window.Arena3D.animateDice(dice);
+  }
   const nextTileIndex = Math.min(60, player.pos + dice);
   const tileType = arenaBoardState.boardTypes[nextTileIndex - 1] || 'facil';
   const disc = document.getElementById('arena-board-disc')?.value || 'ALL';
