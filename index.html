@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="arena3d.css" />
 </head>
 <body>
   <header class="topbar">
@@ -208,17 +209,30 @@
         </div>
 
         <div class="grid-2-wide">
-          <!-- TABULEIRO 60 CASAS -->
+          <!-- TABULEIRO 60 CASAS 3D ISOMÉTRICO (Integrado com arena3d.js / arena3d.css) -->
           <div class="card board-60-card">
-            <div class="board-legend">
-              <span>🟢 Fácil</span>
-              <span>🔵 Média/Difícil</span>
-              <span>⚔️ Duelo</span>
-              <span>🎭 Prenda</span>
-              <span>🎁 Proposta/Baú</span>
-              <span>🏰 Casa 60 (Vitória)</span>
+            <div class="arena3d-toolbar">
+              <div class="board-legend">
+                <span>🟢 Fácil</span>
+                <span>🔵 Média/Difícil</span>
+                <span>⚔️ Duelo</span>
+                <span>🎭 Prenda</span>
+                <span>🎁 Proposta/Baú</span>
+                <span>🏰 Casa 60</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div class="dice3d-box">
+                  <div id="dice3d-cube" class="dice3d-cube">🎲</div>
+                  <small id="dice3d-label">Pronto</small>
+                </div>
+                <button id="btn-cam-3d" type="button" class="btn-nav" onclick="if(window.Arena3D) Arena3D.toggleCamera()">📐 Vista Superior (2D)</button>
+              </div>
             </div>
-            <div id="arena-60-grid" class="arena-60-grid mt-10"></div>
+            <div class="arena3d-viewport">
+              <div id="arena3d-stage" class="arena3d-stage">
+                <div id="arena-60-grid" class="arena3d-grid"></div>
+              </div>
+            </div>
           </div>
 
           <!-- CHAT DA ARENA + LOG DA PARTIDA -->
@@ -498,6 +512,13 @@
         </div>
       </div>
 
+      <div class="mt-10">
+        <label>Matéria / Disciplina das Questões (cria automaticamente no sistema se for nova)</label>
+        <input type="text" id="meta-exam-discipline" list="disciplines-datalist" placeholder="ex: Direito Constitucional, Enfermagem, Português, Raciocínio Lógico..." />
+        <datalist id="disciplines-datalist"></datalist>
+        <small class="muted">Se importar JSON que já traz a matéria em cada questão, ela é mantida e adicionada automaticamente aos filtros. Se importar PDF/TXT, todas as questões recebem a matéria digitada acima.</small>
+      </div>
+
       <div class="grid-2 mt-10">
         <div class="upload-box">
           <label>1. Arquivo da Prova (JSON, PDF ou TXT)</label>
@@ -591,6 +612,7 @@
       pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     }
   </script>
+  <script src="arena3d.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
