@@ -1,22 +1,24 @@
 /**
- * ESTUDEJÁ v3 - BACK-END (GOOGLE APPS SCRIPT)
- * Integração: Google Sheets + GitHub Pages + Gemini API (com fallback de modelo)
+ * ESTUDEJÁ v8 - ARENA & RPG GAMIFICADO (GOOGLE APPS SCRIPT)
+ * Integração: Google Sheets + GitHub Pages + Gemini API
  */
 
 const SHEET_NAMES = {
   USERS: 'Usuarios',
   EXAMS: 'Provas',
   QUESTIONS: 'Questoes',
-  RESULTS: 'Resultados'
+  RESULTS: 'Resultados',
+  ARENA: 'Arena_Social'
 };
 
 function configurarPlanilha() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const schemas = {
-    [SHEET_NAMES.USERS]: ['ID_Usuario', 'Nome', 'Usuario', 'Email', 'Senha_Hash', 'Perfil', 'Data_Cadastro'],
+    [SHEET_NAMES.USERS]: ['ID_Usuario', 'Nome', 'Usuario', 'Email', 'Senha_Hash', 'Perfil', 'Data_Cadastro', 'XP', 'Nivel', 'Titulo', 'Avatar_JSON', 'Trajeto_JSON', 'Conquistas_JSON'],
     [SHEET_NAMES.EXAMS]: ['ID_Prova', 'Titulo', 'Banca', 'Ano', 'Cargo', 'Area', 'Total_Questoes', 'Status'],
     [SHEET_NAMES.QUESTIONS]: ['ID_Questao', 'ID_Prova', 'Numero', 'Disciplina', 'Enunciado', 'Alt_A', 'Alt_B', 'Alt_C', 'Alt_D', 'Alt_E', 'Gabarito', 'Comentario_Base'],
-    [SHEET_NAMES.RESULTS]: ['ID_Resultado', 'ID_Usuario', 'Nome_Usuario', 'ID_Prova', 'Titulo_Prova', 'Data', 'Acertos', 'Erros', 'Percentual', 'Respostas_JSON', 'Revisao_D7']
+    [SHEET_NAMES.RESULTS]: ['ID_Resultado', 'ID_Usuario', 'Nome_Usuario', 'ID_Prova', 'Titulo_Prova', 'Data', 'Acertos', 'Erros', 'Percentual', 'Respostas_JSON', 'Revisao_D7', 'Tempo_Total_Seg', 'Media_Seg_Questao'],
+    [SHEET_NAMES.ARENA]: ['ID_Interacao', 'De_ID', 'De_Nome', 'Para_ID', 'Para_Nome', 'Tipo', 'Mensagem', 'Data', 'Status']
   };
 
   for (const [name, headers] of Object.entries(schemas)) {
@@ -26,6 +28,16 @@ function configurarPlanilha() {
       sheet.appendRow(headers);
       sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#0f766e').setFontColor('#ffffff');
       sheet.setFrozenRows(1);
+    } else {
+      const currentCols = sheet.getLastColumn();
+      if (currentCols < headers.length) {
+        const missing = headers.slice(currentCols);
+        sheet.getRange(1, currentCols + 1, 1, missing.length)
+          .setValues([missing])
+          .setFontWeight('bold')
+          .setBackground('#0f766e')
+          .setFontColor('#ffffff');
+      }
     }
   }
 }
@@ -67,11 +79,23 @@ function handleRequest(e) {
       case 'resolveMissingAnswers':
         result = resolveMissingAnswers(payload);
         break;
+      case 'extractTextFromPdfBase64':
+        result = extractTextFromPdfBase64(payload);
+        break;
       case 'getDashboardData':
         result = getDashboardData(payload.id_usuario);
         break;
       case 'importQuestionsBatch':
         result = importQuestionsBatch(payload);
+        break;
+      case 'saveProfileRPG':
+        result = saveProfileRPG(payload);
+        break;
+      case 'getArenaData':
+        result = getArenaData(payload.id_usuario);
+        break;
+      case 'sendArenaAction':
+        result = sendArenaAction(payload);
         break;
       default:
         result = { success: false, message: 'Ação inválida.' };
@@ -93,6 +117,47 @@ function hashPassword(password) {
   return rawHash.map(b => ('0' + ((b < 0 ? b + 256 : b)).toString(16)).slice(-2)).join('');
 }
 
+function calcRankInfo(xp) {
+  const pts = Number(xp) || 0;
+  const level = Math.floor(pts / 250) + 1;
+  let rankName = 'Calouro da Saúde';
+  if (pts >= 5000) rankName = 'General Marechal do Edital';
+  else if (pts >= 3000) rankName = 'Comandante Estrategista';
+  else if (pts >= 1800) rankName = 'Oficial Especialista';
+  else if (pts >= 1000) rankName = 'Guardião dos Plantões';
+  else if (pts >= 500) rankName = 'Residente de Elite';
+  else if (pts >= 200) rankName = 'Cadete Aplicado';
+  return { level, rankName };
+}
+
+function defaultAvatar() {
+  return {
+    classe: 'enfermeiro_tatico',
+    pele: '#f1c27d',
+    cabelo: 'curto',
+    corCabelo: '#1e293b',
+    jaleco: '#0f766e',
+    acessorio: 'estetoscopio'
+  };
+}
+
+function defaultTrajeto() {
+  return {
+    metaTitulo: 'Rumo à Aprovação Militar & Concursos',
+    metaQuestoes: 300,
+    casasTotais: 20,
+    casaAtual: 1,
+    personagemRPG: 'paladino_saude'
+  };
+}
+
+function ensureUserColumns(sheet) {
+  if (sheet.getLastColumn() < 13) {
+    const headers = ['ID_Usuario', 'Nome', 'Usuario', 'Email', 'Senha_Hash', 'Perfil', 'Data_Cadastro', 'XP', 'Nivel', 'Titulo', 'Avatar_JSON', 'Trajeto_JSON', 'Conquistas_JSON'];
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  }
+}
+
 function registerUser(data) {
   const { nome, usuario, email, senha } = data;
   if (!nome || !usuario || !email || !senha) {
@@ -101,6 +166,7 @@ function registerUser(data) {
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAMES.USERS);
+  ensureUserColumns(sheet);
   const rows = sheet.getDataRange().getValues();
 
   const userClean = usuario.trim().toLowerCase();
@@ -119,13 +185,24 @@ function registerUser(data) {
   const senhaHash = hashPassword(senha);
   const perfil = rows.length === 1 ? 'admin' : 'estudante';
   const dataCadastro = Utilities.formatDate(new Date(), 'America/Fortaleza', 'dd/MM/yyyy HH:mm');
+  const avatar = defaultAvatar();
+  const trajeto = defaultTrajeto();
+  const conquistas = ['primeiro_passo'];
 
-  sheet.appendRow([idUsuario, nome.trim(), userClean, emailClean, senhaHash, perfil, dataCadastro]);
+  sheet.appendRow([
+    idUsuario, nome.trim(), userClean, emailClean, senhaHash, perfil, dataCadastro,
+    50, 1, 'Calouro da Saúde',
+    JSON.stringify(avatar), JSON.stringify(trajeto), JSON.stringify(conquistas)
+  ]);
 
   return {
     success: true,
     message: 'Conta criada com sucesso!',
-    user: { id: idUsuario, nome: nome.trim(), usuario: userClean, email: emailClean, perfil }
+    user: {
+      id: idUsuario, nome: nome.trim(), usuario: userClean, email: emailClean, perfil,
+      xp: 50, nivel: 1, titulo: 'Calouro da Saúde',
+      avatar, trajeto, conquistas
+    }
   };
 }
 
@@ -137,6 +214,7 @@ function loginUser(data) {
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAMES.USERS);
+  ensureUserColumns(sheet);
   const rows = sheet.getDataRange().getValues();
 
   const loginClean = login.trim().toLowerCase();
@@ -148,6 +226,15 @@ function loginUser(data) {
     const dbHash = String(rows[i][4]);
 
     if ((dbUser === loginClean || dbEmail === loginClean) && dbHash === senhaHash) {
+      const xp = Number(rows[i][7]) || 0;
+      const rank = calcRankInfo(xp);
+      let avatar = defaultAvatar();
+      let trajeto = defaultTrajeto();
+      let conquistas = ['primeiro_passo'];
+      try { if (rows[i][10]) avatar = JSON.parse(rows[i][10]); } catch (e) {}
+      try { if (rows[i][11]) trajeto = JSON.parse(rows[i][11]); } catch (e) {}
+      try { if (rows[i][12]) conquistas = JSON.parse(rows[i][12]); } catch (e) {}
+
       return {
         success: true,
         user: {
@@ -155,13 +242,52 @@ function loginUser(data) {
           nome: rows[i][1],
           usuario: rows[i][2],
           email: rows[i][3],
-          perfil: rows[i][5]
+          perfil: rows[i][5],
+          xp: xp,
+          nivel: Number(rows[i][8]) || rank.level,
+          titulo: rows[i][9] || rank.rankName,
+          avatar: avatar,
+          trajeto: trajeto,
+          conquistas: conquistas
         }
       };
     }
   }
 
   return { success: false, message: 'Usuário/e-mail ou senha incorretos.' };
+}
+
+function saveProfileRPG(data) {
+  const { id_usuario, titulo, avatar, trajeto, conquistas, xp_bonus } = data;
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_NAMES.USERS);
+  ensureUserColumns(sheet);
+  const rows = sheet.getDataRange().getValues();
+
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) === String(id_usuario)) {
+      const rowNum = i + 1;
+      const currentXp = (Number(rows[i][7]) || 0) + (Number(xp_bonus) || 0);
+      const rank = calcRankInfo(currentXp);
+      const finalTitle = titulo || rows[i][9] || rank.rankName;
+
+      sheet.getRange(rowNum, 8).setValue(currentXp);
+      sheet.getRange(rowNum, 9).setValue(rank.level);
+      sheet.getRange(rowNum, 10).setValue(finalTitle);
+      if (avatar) sheet.getRange(rowNum, 11).setValue(JSON.stringify(avatar));
+      if (trajeto) sheet.getRange(rowNum, 12).setValue(JSON.stringify(trajeto));
+      if (conquistas) sheet.getRange(rowNum, 13).setValue(JSON.stringify(conquistas));
+
+      return {
+        success: true,
+        xp: currentXp,
+        nivel: rank.level,
+        rankName: rank.rankName,
+        titulo: finalTitle
+      };
+    }
+  }
+  return { success: false, message: 'Usuário não encontrado.' };
 }
 
 function getExams() {
@@ -196,22 +322,34 @@ function getExams() {
   return { success: true, exams };
 }
 
+function normalizeTextGas(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 function getQuestions(idProva, disciplina) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAMES.QUESTIONS);
   const rows = sheet.getDataRange().getValues();
   const questions = [];
 
+  const discNorm = normalizeTextGas(disciplina);
+  const filterByDisc = Boolean(disciplina && disciplina !== 'ALL' && discNorm !== 'all' && discNorm !== 'todas');
+
   for (let i = 1; i < rows.length; i++) {
-    const matchExam = !idProva || idProva === 'ALL' || String(rows[i][1]) === String(idProva);
-    const matchDisc = !disciplina || disciplina === 'ALL' || String(rows[i][3]).toLowerCase().includes(disciplina.toLowerCase());
+    const matchExam = !idProva || idProva === 'ALL' || String(rows[i][1]).trim() === String(idProva).trim();
+    const rowDiscNorm = normalizeTextGas(rows[i][3]);
+    const matchDisc = !filterByDisc || rowDiscNorm.indexOf(discNorm) !== -1;
 
     if (matchExam && matchDisc) {
       questions.push({
         id_questao: rows[i][0],
         id_prova: rows[i][1],
         numero: rows[i][2],
-        disciplina: rows[i][3],
+        disciplina: rows[i][3] || 'Conhecimentos Gerais',
         enunciado: rows[i][4],
         alternativas: {
           A: rows[i][5],
@@ -249,8 +387,8 @@ function importQuestionsBatch(payload) {
         e.titulo || e.id_prova,
         e.banca || 'Banca',
         e.ano || new Date().getFullYear(),
-        e.cargo || 'Enfermeiro',
-        e.area || 'Enfermagem',
+        e.cargo || 'Geral / Concursos',
+        e.area || 'Multidisciplinar',
         e.total_questoes || (payload.questions ? payload.questions.length : 0),
         'ATIVA'
       ]);
@@ -263,7 +401,7 @@ function importQuestionsBatch(payload) {
       q.id_questao || (payload.exam ? payload.exam.id_prova + '-' + (q.numero || idx + 1) : 'Q-' + new Date().getTime() + '-' + idx),
       q.id_prova || (payload.exam ? payload.exam.id_prova : 'PROVA-GERAL'),
       q.numero || (idx + 1),
-      q.disciplina || 'Enfermagem',
+      q.disciplina || 'Conhecimentos Gerais',
       q.enunciado || '',
       q.alt_a || '',
       q.alt_b || '',
@@ -277,13 +415,23 @@ function importQuestionsBatch(payload) {
     importedCount = rowsToAdd.length;
   }
 
+  if (payload.id_usuario && importedCount > 0) {
+    saveProfileRPG({ id_usuario: payload.id_usuario, xp_bonus: 150 });
+  }
+
   return { success: true, imported: importedCount };
 }
 
 function submitExam(data) {
-  const { id_usuario, nome_usuario, id_prova, titulo_prova, acertos, erros, percentual, respostas } = data;
+  const { id_usuario, nome_usuario, id_prova, titulo_prova, acertos, erros, percentual, respostas, tempo_total_seg, media_seg_questao } = data;
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAMES.RESULTS);
+
+  if (sheet.getLastColumn() < 13) {
+    sheet.getRange(1, 1, 1, 13).setValues([[
+      'ID_Resultado', 'ID_Usuario', 'Nome_Usuario', 'ID_Prova', 'Titulo_Prova', 'Data', 'Acertos', 'Erros', 'Percentual', 'Respostas_JSON', 'Revisao_D7', 'Tempo_Total_Seg', 'Media_Seg_Questao'
+    ]]);
+  }
 
   const now = new Date();
   const d7 = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
@@ -302,10 +450,22 @@ function submitExam(data) {
     erros,
     percentual,
     JSON.stringify(respostas),
-    d7Str
+    d7Str,
+    Number(tempo_total_seg) || 0,
+    Number(media_seg_questao) || 0
   ]);
 
-  return { success: true, id_resultado: idResultado, revisao_d7: d7Str };
+  const totalQ = (Number(acertos) || 0) + (Number(erros) || 0);
+  const xpGanho = (Number(acertos) || 0) * 20 + totalQ * 5;
+  const rpgUpdate = saveProfileRPG({ id_usuario, xp_bonus: xpGanho });
+
+  return {
+    success: true,
+    id_resultado: idResultado,
+    revisao_d7: d7Str,
+    xp_ganho: xpGanho,
+    rpg: rpgUpdate
+  };
 }
 
 function getDashboardData(idUsuario) {
@@ -316,12 +476,16 @@ function getDashboardData(idUsuario) {
   const historico = [];
   const rankingMap = {};
   const answeredMap = {};
+  let totalSegundosUsuario = 0;
+  let totalQuestoesUsuario = 0;
 
   for (let i = 1; i < rows.length; i++) {
     const uid = rows[i][1];
     const uname = rows[i][2];
     const acertos = Number(rows[i][6]) || 0;
     const erros = Number(rows[i][7]) || 0;
+    const tempoSeg = Number(rows[i][11]) || 0;
+    const mediaSeg = Number(rows[i][12]) || 0;
 
     if (!rankingMap[uid]) {
       rankingMap[uid] = { nome: uname, acertos: 0, total: 0, simulados: 0 };
@@ -331,6 +495,9 @@ function getDashboardData(idUsuario) {
     rankingMap[uid].simulados += 1;
 
     if (uid === idUsuario) {
+      totalSegundosUsuario += tempoSeg;
+      totalQuestoesUsuario += (acertos + erros);
+
       historico.push({
         id_resultado: rows[i][0],
         titulo_prova: rows[i][4],
@@ -338,7 +505,9 @@ function getDashboardData(idUsuario) {
         acertos,
         erros,
         percentual: rows[i][8],
-        revisao_d7: rows[i][10]
+        revisao_d7: rows[i][10],
+        tempo_total_seg: tempoSeg,
+        media_seg_questao: mediaSeg
       });
 
       try {
@@ -362,11 +531,123 @@ function getDashboardData(idUsuario) {
     }))
     .sort((a, b) => b.acertos - a.acertos);
 
-  return { success: true, historico: historico.reverse(), ranking, answeredMap };
+  const mediaGeralSeg = totalQuestoesUsuario > 0 ? Math.round(totalSegundosUsuario / totalQuestoesUsuario) : 0;
+
+  return {
+    success: true,
+    historico: historico.reverse(),
+    ranking,
+    answeredMap,
+    statsTempo: {
+      totalSegundos: totalSegundosUsuario,
+      totalQuestoes: totalQuestoesUsuario,
+      mediaSegPorQuestao: mediaGeralSeg
+    }
+  };
 }
 
-// Consulta Gemini tentando modelos em ordem de preferência para evitar erro 404 por modelo descontinuado
-function callGeminiRaw(promptText) {
+function getArenaData(idUsuario) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const userSheet = ss.getSheetByName(SHEET_NAMES.USERS);
+  const resSheet = ss.getSheetByName(SHEET_NAMES.RESULTS);
+  let arenaSheet = ss.getSheetByName(SHEET_NAMES.ARENA);
+  if (!arenaSheet) {
+    configurarPlanilha();
+    arenaSheet = ss.getSheetByName(SHEET_NAMES.ARENA);
+  }
+
+  ensureUserColumns(userSheet);
+  const uRows = userSheet.getDataRange().getValues();
+  const rRows = resSheet.getDataRange().getValues();
+  const aRows = arenaSheet.getDataRange().getValues();
+
+  const perfStats = {};
+  for (let i = 1; i < rRows.length; i++) {
+    const uid = String(rRows[i][1]);
+    if (!perfStats[uid]) perfStats[uid] = { acertos: 0, total: 0, simulados: 0, tempoSeg: 0 };
+    perfStats[uid].acertos += Number(rRows[i][6]) || 0;
+    perfStats[uid].total += (Number(rRows[i][6]) || 0) + (Number(rRows[i][7]) || 0);
+    perfStats[uid].simulados += 1;
+    perfStats[uid].tempoSeg += Number(rRows[i][11]) || 0;
+  }
+
+  const players = [];
+  for (let i = 1; i < uRows.length; i++) {
+    const uid = String(uRows[i][0]);
+    const xp = Number(uRows[i][7]) || 0;
+    const rank = calcRankInfo(xp);
+    let avatar = defaultAvatar();
+    let trajeto = defaultTrajeto();
+    try { if (uRows[i][10]) avatar = JSON.parse(uRows[i][10]); } catch (e) {}
+    try { if (uRows[i][11]) trajeto = JSON.parse(uRows[i][11]); } catch (e) {}
+
+    const st = perfStats[uid] || { acertos: 0, total: 0, simulados: 0, tempoSeg: 0 };
+    players.push({
+      id: uid,
+      nome: uRows[i][1],
+      usuario: uRows[i][2],
+      xp: xp,
+      nivel: Number(uRows[i][8]) || rank.level,
+      titulo: uRows[i][9] || rank.rankName,
+      avatar: avatar,
+      trajeto: trajeto,
+      acertos: st.acertos,
+      totalQuestoes: st.total,
+      simulados: st.simulados,
+      aproveitamento: st.total > 0 ? Math.round((st.acertos / st.total) * 100) : 0,
+      mediaSeg: st.total > 0 ? Math.round(st.tempoSeg / st.total) : 0
+    });
+  }
+
+  players.sort((a, b) => b.xp - a.xp);
+
+  const feed = [];
+  for (let i = aRows.length - 1; i >= 1 && feed.length < 30; i--) {
+    feed.push({
+      id: aRows[i][0],
+      de_id: aRows[i][1],
+      de_nome: aRows[i][2],
+      para_id: aRows[i][3],
+      para_nome: aRows[i][4],
+      tipo: aRows[i][5],
+      mensagem: aRows[i][6],
+      data: aRows[i][7],
+      status: aRows[i][8]
+    });
+  }
+
+  return { success: true, players, feed };
+}
+
+function sendArenaAction(data) {
+  const { de_id, de_nome, para_id, para_nome, tipo, mensagem } = data;
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let arenaSheet = ss.getSheetByName(SHEET_NAMES.ARENA);
+  if (!arenaSheet) {
+    configurarPlanilha();
+    arenaSheet = ss.getSheetByName(SHEET_NAMES.ARENA);
+  }
+
+  const idInt = 'ARN-' + new Date().getTime();
+  const dataStr = Utilities.formatDate(new Date(), 'America/Fortaleza', 'dd/MM/yyyy HH:mm');
+  arenaSheet.appendRow([
+    idInt,
+    de_id,
+    de_nome,
+    para_id,
+    para_nome,
+    tipo || 'CUTUCADA',
+    mensagem || '',
+    dataStr,
+    'ATIVO'
+  ]);
+
+  saveProfileRPG({ id_usuario: de_id, xp_bonus: 10 });
+
+  return { success: true, id: idInt };
+}
+
+function callGeminiParts(partsList) {
   const props = PropertiesService.getScriptProperties();
   const apiKey = props.getProperty('GEMINI_API_KEY');
   if (!apiKey) {
@@ -380,10 +661,10 @@ function callGeminiRaw(promptText) {
     'gemini-3.0-flash',
     'gemini-2.5-flash',
     'gemini-2.0-flash'
-  ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+  ].filter(function(m, idx, arr) { return m && arr.indexOf(m) === idx; });
 
   const payload = {
-    contents: [{ parts: [{ text: promptText }] }],
+    contents: [{ parts: partsList }],
     generationConfig: { temperature: 0.2 }
   };
 
@@ -412,7 +693,6 @@ function callGeminiRaw(promptText) {
 
     lastErrorText = '[' + modelName + ' - HTTP ' + code + '] ' + bodyText;
 
-    // Só tenta próximo modelo se o atual não for encontrado (404) ou não estiver disponível
     if (code !== 404 && bodyText.indexOf('NOT_FOUND') === -1 && bodyText.indexOf('no longer available') === -1) {
       break;
     }
@@ -421,10 +701,36 @@ function callGeminiRaw(promptText) {
   throw new Error('Falha ao consultar Gemini: ' + lastErrorText);
 }
 
+function callGeminiRaw(promptText) {
+  return callGeminiParts([{ text: promptText }]);
+}
+
+function extractTextFromPdfBase64(data) {
+  try {
+    if (!data || !data.base64_data) {
+      throw new Error('Arquivo PDF não recebido.');
+    }
+    const extracted = callGeminiParts([
+      {
+        inline_data: {
+          mime_type: data.mime_type || 'application/pdf',
+          data: data.base64_data
+        }
+      },
+      {
+        text: 'Extraia o texto completo desta prova de concurso mantendo a numeração das questões e as alternativas (A, B, C, D, E) organizadas em linhas claras. Não resuma nem omita questões.'
+      }
+    ]);
+    return { success: true, text: extracted };
+  } catch (err) {
+    return { success: false, message: err.message };
+  }
+}
+
 function resolveMissingAnswers(data) {
   try {
     const { questoes_sem_gabarito } = data;
-    const prompt = `Você é um especialista em concursos militares e residências em Enfermagem (EsFCEx e CSM/Marinha).
+    const prompt = `Você é um especialista em concursos públicos e militares.
 Para cada questão abaixo que está sem gabarito oficial, determine a alternativa correta (A, B, C, D ou E) e uma justificativa técnica curta.
 Responda EXCLUSIVAMENTE com um JSON válido no formato:
 {"resolucoes": [{"id_questao": "...", "gabarito": "A", "justificativa": "..."}]}
@@ -443,10 +749,10 @@ Questões:\n` + JSON.stringify(questoes_sem_gabarito, null, 2);
 function explainWithGemini(data) {
   try {
     const { questoes_revisao } = data;
-    const prompt = `Você é um preceptor especialista em concursos militares e residências em Enfermagem e Saúde (bancas EsFCEx e CSM/Marinha).
+    const prompt = `Você é um preceptor especialista em concursos públicos e militares (Enfermagem, Português, Raciocínio Lógico, Informática, Direito e Atualidades).
 Analise as questões abaixo que o candidato acabou de resolver no EstudeJá.
 Para CADA questão:
-1. Indique e explique de forma objetiva por que a alternativa correta está certa (citando referências clássicas como Brunner & Suddarth, Potter & Perry, Wong, Knobel, Kurcgant, COFEN, ANVISA e Ministério da Saúde).
+1. Indique e explique de forma objetiva por que a alternativa correta está certa.
 2. Aponte por que a alternativa marcada pelo candidato está incorreta (se errou) ou destaque a pegadinha principal (se acertou).
 3. Dê uma dica rápida de memorização.
 
