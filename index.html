@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EstudeJá | Arena, Simulados & Trajeto RPG</title>
+  <title>EstudeJá | Simulados & Arena</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230b132b'/%3E%3Cstop offset='100%25' stop-color='%231c2541'/%3E%3C/linearGradient%3E%3ClinearGradient id='shield' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2314b8a6'/%3E%3Cstop offset='100%25' stop-color='%230f766e'/%3E%3C/linearGradient%3E%3ClinearGradient id='gold' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fbbf24'/%3E%3Cstop offset='100%25' stop-color='%23f59e0b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23bg)'/%3E%3Cpath d='M32 8 L52 16 V31 C52 44 43 52 32 57 C21 52 12 44 12 31 V16 Z' fill='url(%23shield)' fill-opacity='0.22' stroke='url(%23shield)' stroke-width='2.5'/%3E%3Cpath d='M32 20 V44 M20 32 H44' stroke='%232dd4bf' stroke-width='6' stroke-linecap='round'/%3E%3Cpath d='M32 14 L39 22 H34.5 V29 H29.5 V22 H25 Z' fill='url(%23gold)'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,142 +15,111 @@
     <div class="brand" onclick="if(currentUser) showView('dashboard')" style="cursor:pointer">
       <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230b132b'/%3E%3Cstop offset='100%25' stop-color='%231c2541'/%3E%3C/linearGradient%3E%3ClinearGradient id='shield' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2314b8a6'/%3E%3Cstop offset='100%25' stop-color='%230f766e'/%3E%3C/linearGradient%3E%3ClinearGradient id='gold' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fbbf24'/%3E%3Cstop offset='100%25' stop-color='%23f59e0b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23bg)'/%3E%3Cpath d='M32 8 L52 16 V31 C52 44 43 52 32 57 C21 52 12 44 12 31 V16 Z' fill='url(%23shield)' fill-opacity='0.22' stroke='url(%23shield)' stroke-width='2.5'/%3E%3Cpath d='M32 20 V44 M20 32 H44' stroke='%232dd4bf' stroke-width='6' stroke-linecap='round'/%3E%3Cpath d='M32 14 L39 22 H34.5 V29 H29.5 V22 H25 Z' fill='url(%23gold)'/%3E%3C/svg%3E" alt="Logo EstudeJá" class="brand-logo" />
       <div>
-        <h1>EstudeJá <span class="ver-tag">ARENA</span></h1>
-        <small>Simulados • RPG de Estudos • Saúde & Concursos</small>
+        <h1>EstudeJá</h1>
+        <small>Simulados • Saúde & Concursos</small>
       </div>
     </div>
 
-    <div id="user-controls" class="nav-actions hidden">
-      <div class="hud-xp-box" onclick="showView('profile')" title="Abrir Meu Perfil & Trajeto RPG">
-        <span id="hud-level" class="lvl-badge">Nv. 1</span>
-        <div class="hud-xp-info">
-          <strong id="welcome-user">Estudante</strong>
-          <small id="hud-title">Calouro da Saúde • 0 XP</small>
-        </div>
+    <div class="topbar-right">
+      <button id="btn-theme-toggle" class="btn-theme" type="button" onclick="toggleTheme()" title="Alternar modo Claro / Escuro">☀️ Claro</button>
+
+      <div id="user-controls" class="nav-actions hidden">
+        <button class="btn-nav" id="nav-dashboard" onclick="showView('dashboard')">🎯 Simulados</button>
+        <button class="btn-nav" id="nav-exams" onclick="showView('exams')">📚 Provas</button>
+        <button class="btn-nav btn-arena-glow" id="nav-arena" onclick="showView('arena')">⚔️ Arena</button>
+        <button class="btn-nav" id="nav-profile" onclick="showView('profile')">🧙 Perfil & Trajeto</button>
+        <button class="btn-nav admin-only hidden" id="nav-import" onclick="showView('import')">⬆️ Importar</button>
+        <button class="btn-danger" onclick="logout()">Sair</button>
       </div>
-      <button class="btn-nav" onclick="showView('dashboard')">🎯 Simulados</button>
-      <button class="btn-nav btn-arena-glow" onclick="showView('arena')">⚔️ Arena</button>
-      <button class="btn-nav" onclick="showView('profile')">🧙 Perfil & Trajeto</button>
-      <button class="btn-nav" onclick="showView('exams')">📚 Provas</button>
-      <button class="btn-nav" onclick="showView('import')">⬆️ Importar</button>
-      <button class="btn-danger" onclick="logout()">Sair</button>
     </div>
   </header>
 
   <main class="container">
-    <!-- CAPA / AUTENTICAÇÃO -->
-    <section id="view-auth" class="hero-auth">
-      <div class="hero-banner">
-        <div class="hero-brand-row">
-          <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230b132b'/%3E%3Cstop offset='100%25' stop-color='%231c2541'/%3E%3C/linearGradient%3E%3ClinearGradient id='shield' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2314b8a6'/%3E%3Cstop offset='100%25' stop-color='%230f766e'/%3E%3C/linearGradient%3E%3ClinearGradient id='gold' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fbbf24'/%3E%3Cstop offset='100%25' stop-color='%23f59e0b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23bg)'/%3E%3Cpath d='M32 8 L52 16 V31 C52 44 43 52 32 57 C21 52 12 44 12 31 V16 Z' fill='url(%23shield)' fill-opacity='0.22' stroke='url(%23shield)' stroke-width='2.5'/%3E%3Cpath d='M32 20 V44 M20 32 H44' stroke='%232dd4bf' stroke-width='6' stroke-linecap='round'/%3E%3Cpath d='M32 14 L39 22 H34.5 V29 H29.5 V22 H25 Z' fill='url(%23gold)'/%3E%3C/svg%3E" alt="Logo EstudeJá" class="hero-logo" />
-          <span class="badge-pill badge-glow">✨ Plataforma Gamificada • RPG & IA</span>
-        </div>
-        <h2>Transforme sua preparação em uma <span class="text-gradient">jornada épica</span> de aprovação</h2>
-        <p>Resolva simulados cronometrados com média por questão, avance casas no tabuleiro de RPG, personalize seu avatar 3D, conquiste troféus e desafie seus amigos na Arena.</p>
-        <div class="hero-highlights">
-          <div class="highlight-chip">⏱️ Cronômetro & Média/Questão</div>
-          <div class="highlight-chip">🤖 Recapitulação com Gemini IA</div>
-          <div class="highlight-chip">🗺️ Tabuleiro RPG & Conquistas</div>
-        </div>
-      </div>
-
+    <!-- TELA DE LOGIN / CADASTRO (LIMPA E CENTRALIZADA) -->
+    <section id="view-auth" class="auth-wrapper">
       <div class="card auth-card">
+        <div class="auth-header">
+          <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230b132b'/%3E%3Cstop offset='100%25' stop-color='%231c2541'/%3E%3C/linearGradient%3E%3ClinearGradient id='shield' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2314b8a6'/%3E%3Cstop offset='100%25' stop-color='%230f766e'/%3E%3C/linearGradient%3E%3ClinearGradient id='gold' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fbbf24'/%3E%3Cstop offset='100%25' stop-color='%23f59e0b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23bg)'/%3E%3Cpath d='M32 8 L52 16 V31 C52 44 43 52 32 57 C21 52 12 44 12 31 V16 Z' fill='url(%23shield)' fill-opacity='0.22' stroke='url(%23shield)' stroke-width='2.5'/%3E%3Cpath d='M32 20 V44 M20 32 H44' stroke='%232dd4bf' stroke-width='6' stroke-linecap='round'/%3E%3Cpath d='M32 14 L39 22 H34.5 V29 H29.5 V22 H25 Z' fill='url(%23gold)'/%3E%3C/svg%3E" alt="Logo EstudeJá" class="auth-logo" />
+          <h2>EstudeJá</h2>
+          <p class="muted">Acesse sua área de simulados, histórico e Arena.</p>
+        </div>
+
         <div class="tabs">
-          <button id="tab-login" class="tab active" onclick="switchAuthTab('login')">Entrar</button>
-          <button id="tab-register" class="tab" onclick="switchAuthTab('register')">Criar Conta</button>
+          <button id="tab-login" type="button" class="tab active" onclick="switchAuthTab('login')">Entrar</button>
+          <button id="tab-register" type="button" class="tab" onclick="switchAuthTab('register')">Criar Conta</button>
         </div>
 
         <form id="form-login" onsubmit="handleLogin(event)">
-          <h3>Acessar sua conta</h3>
-          <label>Nome de Usuário ou E-mail</label>
-          <input type="text" id="login-id" required placeholder="ex: victor ou victor@email.com" />
-          <label>Senha</label>
-          <input type="password" id="login-pass" required placeholder="••••••••" />
-          <button type="submit" class="btn-primary full">Entrar na Plataforma →</button>
+          <label for="login-id">Usuário ou E-mail</label>
+          <input type="text" id="login-id" required autocomplete="username" placeholder="ex: victor ou seu@email.com" />
+          <label for="login-pass">Senha</label>
+          <input type="password" id="login-pass" required autocomplete="current-password" placeholder="Digite sua senha" />
+          <button id="btn-login-submit" type="submit" class="btn-primary full">Entrar na Plataforma</button>
         </form>
 
         <form id="form-register" class="hidden" onsubmit="handleRegister(event)">
-          <h3>Criar nova conta</h3>
-          <label>Nome Completo</label>
+          <label for="reg-name">Nome Completo</label>
           <input type="text" id="reg-name" required placeholder="Seu nome completo" />
-          <label>Nome de Usuário</label>
-          <input type="text" id="reg-user" required placeholder="ex: victor_medeiros" />
-          <label>E-mail</label>
+          <label for="reg-user">Nome de Usuário</label>
+          <input type="text" id="reg-user" required placeholder="ex: maria_enf" />
+          <label for="reg-email">E-mail</label>
           <input type="email" id="reg-email" required placeholder="voce@exemplo.com" />
-          <label>Senha</label>
+          <label for="reg-pass">Senha</label>
           <input type="password" id="reg-pass" required minlength="4" placeholder="Mínimo 4 caracteres" />
-          <button type="submit" class="btn-primary full">Cadastrar e Ganhar +50 XP 🚀</button>
+          <button id="btn-reg-submit" type="submit" class="btn-primary full">Cadastrar e Entrar</button>
         </form>
-        <p id="auth-msg" class="msg"></p>
+
+        <div id="auth-msg" class="auth-alert hidden"></div>
       </div>
     </section>
 
-    <!-- ABA 1: CENTRAL DE SIMULADOS & CRONÔMETRO -->
+    <!-- ABA 1: INÍCIO / SIMULADOS (LIMPO E DIRETO) -->
     <section id="view-dashboard" class="hidden">
-      <div class="community-cta card mb-20">
+      <div class="welcome-strip">
         <div>
-          <span class="badge-pill badge-gold">🔥 +150 XP por Prova Enviada</span>
-          <h3>Ajude a expandir o Banco de Provas do EstudeJá!</h3>
-          <p class="muted">Suba provas novas (Enfermagem, Português, Raciocínio Lógico, Informática, Direito...) para desbloquear o troféu <strong>Mecenas do Conhecimento</strong> e subir de patente.</p>
+          <h2>Olá, <span id="welcome-user">Estudante</span></h2>
+          <p class="muted" id="welcome-sub">Escolha um simulado ou bateria de questões abaixo.</p>
         </div>
-        <button class="btn-primary" onclick="showView('import')">⬆️ Enviar Prova Agora</button>
-      </div>
-
-      <div class="kpi-strip mb-20">
-        <div class="kpi-box kpi-teal">
-          <small>Nível & Patente</small>
-          <strong id="kpi-rank">Nv. 1 • Calouro da Saúde</strong>
-        </div>
-        <div class="kpi-box kpi-gold">
-          <small>Experiência Acumulada</small>
-          <strong id="kpi-xp">0 XP</strong>
-        </div>
-        <div class="kpi-box kpi-blue">
-          <small>Média de Tempo / Questão</small>
-          <strong id="kpi-avg-time">0s / questão</strong>
-        </div>
-        <div class="kpi-box kpi-purple">
-          <small>Casa no Tabuleiro RPG</small>
-          <strong id="kpi-board-step">Casa 1 de 20</strong>
+        <div class="hud-mini" onclick="showView('profile')" title="Ver meu perfil e trajeto">
+          <span id="hud-level" class="lvl-badge">Nv. 1</span>
+          <small id="hud-title">0 XP</small>
         </div>
       </div>
 
-      <div class="grid-2">
+      <div class="grid-2 mt-20">
         <div class="card">
-          <h2>🎯 Configurar Simulado ou Bateria</h2>
-          <p class="muted">Escolha a modalidade, filtre por matéria (Específicas ou Gerais) e defina o tempo alvo.</p>
-
+          <h3>🎯 Novo Simulado ou Questões</h3>
           <label>Modo de Prática</label>
           <select id="select-mode" onchange="updateModeUI()">
-            <option value="simulado">Simulado Oficial / Prova Completa</option>
+            <option value="simulado">Simulado / Prova Completa</option>
             <option value="questoes">Bateria de Questões Aleatórias</option>
-            <option value="contra_relogio">Desafio Contra o Relógio (2 min/questão)</option>
+            <option value="contra_relogio">Contra o Relógio (2 min/questão)</option>
           </select>
 
-          <label>Prova / Banco de Origem</label>
+          <label>Prova / Banco</label>
           <select id="select-exam">
             <option value="ALL">Todas as provas cadastradas</option>
           </select>
 
-          <label>Filtrar por Matéria / Disciplina</label>
+          <label>Matéria / Disciplina</label>
           <select id="select-discipline">
             <option value="ALL">Todas as matérias</option>
           </select>
 
-          <label>Filtrar por Histórico de Respostas</label>
+          <label>Filtro de Respostas</label>
           <select id="select-answer-filter">
             <option value="ALL">Todas (Respondi e Não Respondi)</option>
             <option value="UNANSWERED">Apenas Não Respondidas</option>
             <option value="ANSWERED">Apenas Já Respondidas</option>
-            <option value="WRONG">Apenas Que Errei (Caderno de Erros)</option>
+            <option value="WRONG">Apenas Que Errei</option>
             <option value="CORRECT">Apenas Que Acertei</option>
           </select>
 
           <div class="grid-2">
             <div>
-              <label>Quantidade de Questões</label>
+              <label>Questões</label>
               <select id="select-limit">
-                <option value="5">5 questões (Sprint)</option>
+                <option value="5">5 questões</option>
                 <option value="10" selected>10 questões</option>
                 <option value="20">20 questões</option>
                 <option value="40">40 questões</option>
@@ -159,86 +128,64 @@
               </select>
             </div>
             <div>
-              <label>Tempo Máximo (Cronômetro)</label>
+              <label>Tempo Máximo</label>
               <select id="select-time-limit">
-                <option value="0">Livre (Cronômetro Progressivo)</option>
-                <option value="10">10 minutos</option>
-                <option value="20">20 minutos</option>
-                <option value="45">45 minutos</option>
+                <option value="0">Livre</option>
+                <option value="10">10 min</option>
+                <option value="20">20 min</option>
+                <option value="45">45 min</option>
                 <option value="90">1h 30min</option>
-                <option value="180">3h (Prova Militar)</option>
+                <option value="180">3h</option>
               </select>
             </div>
           </div>
 
-          <button class="btn-primary full" onclick="startQuiz()">🚀 Iniciar Simulado Cronometrado</button>
+          <button class="btn-primary full" onclick="startQuiz()">Iniciar Simulado</button>
         </div>
 
         <div class="card">
-          <h2>🏆 Ranking Geral & Velocidade</h2>
+          <h3>📊 Histórico Recente & Revisão (D+7)</h3>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>#</th>
-                  <th>Jogador</th>
-                  <th>Treinos</th>
-                  <th>Acertos</th>
-                  <th>%</th>
+                  <th>Data</th>
+                  <th>Prova</th>
+                  <th>Nota</th>
+                  <th>Média/Q</th>
+                  <th>D+7</th>
                 </tr>
               </thead>
-              <tbody id="ranking-body">
-                <tr><td colspan="5">Carregando...</td></tr>
+              <tbody id="history-body">
+                <tr><td colspan="5" class="muted">Nenhum treino realizado ainda.</td></tr>
               </tbody>
             </table>
           </div>
         </div>
       </div>
-
-      <div class="card mt-20">
-        <h2>📊 Histórico de Simulados, Médias por Questão & Revisão D+7</h2>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Data</th>
-                <th>Prova / Bateria</th>
-                <th>Acertos</th>
-                <th>%</th>
-                <th>Tempo Total</th>
-                <th>Média / Questão</th>
-                <th>Revisão D+7</th>
-              </tr>
-            </thead>
-            <tbody id="history-body">
-              <tr><td colspan="7">Nenhum treino realizado ainda.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
     </section>
 
-    <!-- ABA 2: ARENA MULTIPLAYER -->
+    <!-- ABA 2: ARENA (RANKING, BONECOS 3D, CUTUCAR E DESAFIAR) -->
     <section id="view-arena" class="hidden">
       <div class="card arena-hero mb-20">
         <div>
-          <span class="badge-pill badge-gold">⚔️ Arena EstudeJá • Comunidade Ativa</span>
-          <h2>Desafie amigos, cutuque quem parou de estudar e acompanhe os avatares 3D</h2>
-          <p class="muted">Cada interação na Arena rende <strong>+10 XP</strong>. Veja em qual casa do tabuleiro seus colegas estão e mande um desafio direto!</p>
+          <span class="badge-pill badge-gold">⚔️ Arena EstudeJá</span>
+          <h2>Ranking, Bonecos 3D e Desafios</h2>
+          <p class="muted">Acompanhe o progresso dos colegas, cutuque quem parou de estudar e ganhe +10 XP por interação.</p>
         </div>
-        <button class="btn-primary" onclick="loadArena()">🔄 Atualizar Arena</button>
+        <button class="btn-primary" onclick="loadArena()">🔄 Atualizar</button>
       </div>
 
       <div class="grid-2-wide">
         <div class="card">
-          <h3>Jogadores na Arena (Progresso & Bonecos 3D)</h3>
+          <h3>Jogadores na Arena</h3>
           <div id="arena-players-grid" class="arena-grid mt-10">
             <p class="muted">Carregando jogadores...</p>
           </div>
         </div>
 
         <div class="card">
-          <h3>Mural de Desafios & Cutucadas</h3>
+          <h3>Mural de Cutucadas & Desafios</h3>
           <div id="arena-feed-list" class="feed-list mt-10">
             <p class="muted">Nenhuma interação recente.</p>
           </div>
@@ -246,17 +193,34 @@
       </div>
     </section>
 
-    <!-- ABA 3: MEU PERFIL, AVATAR 3D, MEU TRAJETO & TROFÉUS -->
+    <!-- ABA 3: PERFIL, AVATAR 3D, MEU TRAJETO RPG & TROFÉUS -->
     <section id="view-profile" class="hidden">
+      <div class="kpi-strip mb-20">
+        <div class="kpi-box kpi-teal">
+          <small>Nível & Patente</small>
+          <strong id="kpi-rank">Nv. 1 • Calouro da Saúde</strong>
+        </div>
+        <div class="kpi-box kpi-gold">
+          <small>Experiência</small>
+          <strong id="kpi-xp">0 XP</strong>
+        </div>
+        <div class="kpi-box kpi-blue">
+          <small>Média / Questão</small>
+          <strong id="kpi-avg-time">0s / questão</strong>
+        </div>
+        <div class="kpi-box kpi-purple">
+          <small>Tabuleiro RPG</small>
+          <strong id="kpi-board-step">Casa 1 de 20</strong>
+        </div>
+      </div>
+
       <div class="grid-2">
         <div class="card">
-          <h2>🧙 Meu Avatar 3D & Título de Jogador</h2>
-          <p class="muted">Personalize o visual do seu bonequinho 3D (cabelo, pele, uniforme, classe) e escolha seu título exibido na Arena.</p>
-
+          <h3>🧙 Meu Avatar 3D & Título</h3>
           <div class="avatar-studio">
             <div id="avatar-3d-preview" class="avatar-stage"></div>
             <div class="avatar-controls">
-              <label>Classe / Modelo 3D Base</label>
+              <label>Classe Base</label>
               <select id="av-classe" onchange="previewAvatar()">
                 <option value="enfermeiro_tatico">Enfermeiro(a) Tático(a)</option>
                 <option value="oficial_militar">Oficial Militar / Cadete</option>
@@ -265,17 +229,17 @@
 
               <div class="grid-2">
                 <div>
-                  <label>Estilo de Cabelo</label>
+                  <label>Cabelo</label>
                   <select id="av-cabelo" onchange="previewAvatar()">
                     <option value="curto">Curto Militar</option>
-                    <option value="topete">Topete Estilizado</option>
+                    <option value="topete">Topete</option>
                     <option value="longo">Longo / Coque</option>
-                    <option value="cacheado">Cacheado / Volume</option>
-                    <option value="careca">Raspado / Careca</option>
+                    <option value="cacheado">Cacheado</option>
+                    <option value="careca">Raspado</option>
                   </select>
                 </div>
                 <div>
-                  <label>Cor do Cabelo</label>
+                  <label>Cor Cabelo</label>
                   <input type="color" id="av-cor-cabelo" value="#1e293b" onchange="previewAvatar()" />
                 </div>
               </div>
@@ -292,16 +256,16 @@
                   </select>
                 </div>
                 <div>
-                  <label>Cor do Uniforme / Jaleco</label>
+                  <label>Cor Uniforme</label>
                   <input type="color" id="av-jaleco" value="#0f766e" onchange="previewAvatar()" />
                 </div>
               </div>
 
-              <label>Acessório Especial</label>
+              <label>Acessório</label>
               <select id="av-acessorio" onchange="previewAvatar()">
-                <option value="estetoscopio">Estetoscópio Clínico</option>
-                <option value="oculos">Óculos de Precisão</option>
-                <option value="boina">Boina / Quepe Militar</option>
+                <option value="estetoscopio">Estetoscópio</option>
+                <option value="oculos">Óculos</option>
+                <option value="boina">Boina Militar</option>
                 <option value="coroa">Coroa dos Aprovados</option>
               </select>
 
@@ -319,41 +283,38 @@
               </select>
             </div>
           </div>
-
-          <button class="btn-primary full" onclick="saveProfileSettings()">💾 Salvar Avatar, Título e Trajeto</button>
+          <button class="btn-primary full" onclick="saveProfileSettings()">Salvar Avatar e Trajeto</button>
           <p id="profile-msg" class="msg"></p>
         </div>
 
         <div class="card">
-          <h2>🗺️ Meu Trajeto — Tabuleiro RPG de Metas</h2>
-          <p class="muted">Defina sua meta de questões e acompanhe seu personagem RPG avançando casa por casa até o castelo da aprovação!</p>
-
+          <h3>🗺️ Meu Trajeto — Tabuleiro RPG</h3>
           <div class="grid-2">
             <div>
-              <label>Nome da Sua Jornada / Meta</label>
-              <input type="text" id="tr-meta-titulo" placeholder="ex: Rumo à EsFCEx / Marinha 2027" />
+              <label>Nome da Jornada</label>
+              <input type="text" id="tr-meta-titulo" placeholder="ex: Rumo à Aprovação 2027" />
             </div>
             <div>
-              <label>Meta Total de Questões</label>
+              <label>Meta de Questões</label>
               <input type="number" id="tr-meta-questoes" min="20" max="5000" value="300" onchange="renderBoardGame()" />
             </div>
           </div>
 
           <div class="grid-2">
             <div>
-              <label>Personagem do Tabuleiro RPG</label>
+              <label>Personagem RPG</label>
               <select id="tr-personagem" onchange="renderBoardGame()">
-                <option value="paladino_saude">🩺 Paladino(a) da Saúde (Jaleco & Escudo)</option>
-                <option value="cavaleiro_edital">⚔️ Cavaleiro(a) do Edital (Túnica & Livro Dourado)</option>
-                <option value="mago_logica">🔮 Estrategista Arcano(a) (Tablet & Óculos)</option>
+                <option value="paladino_saude">🩺 Paladino(a) da Saúde</option>
+                <option value="cavaleiro_edital">⚔️ Cavaleiro(a) do Edital</option>
+                <option value="mago_logica">🔮 Estrategista Arcano(a)</option>
               </select>
             </div>
             <div>
-              <label>Número de Casas do Tabuleiro</label>
+              <label>Casas do Tabuleiro</label>
               <select id="tr-casas" onchange="renderBoardGame()">
-                <option value="12">12 Casas (Trilha Rápida)</option>
-                <option value="20" selected>20 Casas (Campanha Padrão)</option>
-                <option value="30">30 Casas (Maratona Épica)</option>
+                <option value="12">12 Casas</option>
+                <option value="20" selected>20 Casas</option>
+                <option value="30">30 Casas</option>
               </select>
             </div>
           </div>
@@ -367,90 +328,87 @@
 
       <div class="card mt-20">
         <div class="section-top">
-          <div>
-            <h2>🏆 Sala de Troféus & Conquistas</h2>
-            <p class="muted">Desbloqueie medalhas resolvendo simulados, mantendo alta precisão, desafiando amigos e alimentando o banco de provas.</p>
-          </div>
-          <span id="trophies-counter" class="badge-pill badge-gold">0 / 8 Conquistas</span>
+          <h3>🏆 Troféus & Conquistas</h3>
+          <span id="trophies-counter" class="badge-pill badge-gold">0 / 8</span>
         </div>
         <div id="trophies-grid" class="trophies-grid mt-20"></div>
       </div>
     </section>
 
-    <!-- ABA 4: PROVAS CADASTRADAS -->
+    <!-- ABA 4: PROVAS -->
     <section id="view-exams" class="hidden card">
       <div class="section-top">
         <div>
-          <h2>📚 Provas Alimentadas no Banco</h2>
-          <p class="muted">Contribua enviando novas provas para a comunidade ganhar mais variedade de questões e você ganhar +150 XP!</p>
+          <h2>📚 Provas Disponíveis</h2>
+          <p class="muted">Selecione uma prova para resolver no modo simulado.</p>
         </div>
-        <button class="btn-primary" onclick="showView('import')">+ Subir Nova Prova (+150 XP)</button>
+        <button class="btn-primary admin-only hidden" onclick="showView('import')">+ Importar Prova</button>
       </div>
       <div id="exams-catalog-list" class="exams-grid mt-20">
         <p class="muted">Carregando provas...</p>
       </div>
     </section>
 
-    <!-- ABA 5: IMPORTADOR -->
+    <!-- ABA 5: IMPORTADOR (SOMENTE ADMIN) -->
     <section id="view-import" class="hidden card">
-      <h2>⬆️ Importar Prova & Gabarito (PDF, JSON ou Texto)</h2>
-      <p class="muted">Anexe a prova (<strong>.pdf</strong>, <strong>.json</strong> ou <strong>.txt</strong>). Cada prova enviada fortalece o banco de todos os alunos e concede <strong>+150 XP</strong>.</p>
+      <h2>⬆️ Importar Prova & Gabarito (Admin)</h2>
+      <p class="muted">Anexe arquivo <strong>.json</strong>, <strong>.pdf</strong> ou <strong>.txt</strong> para alimentar o banco de questões.</p>
 
-      <div class="import-options grid-2">
+      <div class="grid-2">
         <div>
-          <label>Tipo de Envio da Prova</label>
+          <label>Tipo de Envio</label>
           <select id="import-type" onchange="toggleImportMode()">
-            <option value="full_exam_text">Anexar Prova Completa (PDF, TXT ou Texto)</option>
-            <option value="json_file">Anexar Arquivo JSON Estruturado (.json)</option>
+            <option value="json_file">Arquivo JSON Estruturado (.json)</option>
+            <option value="full_exam_text">Prova Completa (PDF, TXT ou Texto)</option>
           </select>
         </div>
         <div>
           <label>Modo do Gabarito</label>
           <select id="has-gabarito" onchange="toggleGabaritoField()">
-            <option value="yes">Com Gabarito (anexar arquivo PDF/TXT/JSON ou digitar)</option>
-            <option value="no_ai">Sem Gabarito — Gemini assume e resolve</option>
+            <option value="yes">Com Gabarito</option>
+            <option value="no_ai">Sem Gabarito — Gemini resolve</option>
           </select>
         </div>
       </div>
 
       <div class="grid-2 mt-10">
         <div>
-          <label>Título / Identificação da Prova</label>
-          <input type="text" id="meta-exam-title" placeholder="ex: EsFCEx 2025 - Enfermagem ou Banco Português/RLM" />
+          <label>Título da Prova (opcional se JSON)</label>
+          <input type="text" id="meta-exam-title" placeholder="ex: EsFCEx 2025 - Enfermagem" />
         </div>
         <div>
           <label>Banca / Ano</label>
-          <input type="text" id="meta-exam-banca" placeholder="ex: Vunesp 2025 / Marinha 2026" />
+          <input type="text" id="meta-exam-banca" placeholder="ex: Vunesp 2025" />
         </div>
       </div>
 
       <div class="grid-2 mt-10">
         <div class="upload-box">
-          <label>1. Anexar Arquivo da Prova (PDF, JSON ou TXT)</label>
+          <label>1. Arquivo da Prova (JSON, PDF ou TXT)</label>
           <input type="file" id="file-upload" accept=".pdf,.json,.txt,.md,.csv" onchange="handleFileSelected(event)" />
-          <small id="file-status" class="muted">Nenhum arquivo de prova selecionado.</small>
+          <small id="file-status" class="muted">Nenhum arquivo selecionado.</small>
         </div>
 
         <div id="gabarito-file-box" class="upload-box">
-          <label>2. Anexar Arquivo do Gabarito (Opcional: PDF, JSON ou TXT)</label>
+          <label>2. Arquivo do Gabarito (Opcional)</label>
           <input type="file" id="gabarito-upload" accept=".pdf,.json,.txt,.md,.csv" onchange="handleGabaritoFileSelected(event)" />
-          <small id="gabarito-file-status" class="muted">Nenhum arquivo de gabarito anexado.</small>
+          <small id="gabarito-file-status" class="muted">Nenhum gabarito anexado.</small>
         </div>
       </div>
 
       <div id="gabarito-manual-box" class="mt-10">
-        <label>Gabarito Extraído / Manual (editável — aceita "1-A, 2-C", "01 A" ou sequência "ABCDE...")</label>
-        <textarea id="input-gabarito-seq" rows="2" placeholder="Ex: 1-C, 2-B, 3-D, 4-C..."></textarea>
+        <label>Gabarito Manual (opcional)</label>
+        <textarea id="input-gabarito-seq" rows="2" placeholder="Ex: 1-C, 2-B, 3-D..."></textarea>
       </div>
 
-      <div id="raw-text-box" class="mt-10">
-        <label>Pré-visualização / Texto Extraído da Prova (editável antes de salvar)</label>
-        <textarea id="raw-exam-text" rows="9" placeholder="Ao anexar um PDF, JSON ou TXT da prova, o conteúdo aparece aqui automaticamente..."></textarea>
+      <div id="raw-text-box" class="hidden mt-10">
+        <label>Conteúdo / Pré-visualização</label>
+        <textarea id="raw-exam-text" rows="8" placeholder="Texto extraído da prova..."></textarea>
       </div>
 
       <div class="quiz-footer mt-20">
-        <button id="btn-import" class="btn-primary" onclick="processAndImport()">Processar e Salvar no Google Sheets (+150 XP)</button>
-        <button id="btn-ocr-gemini" class="btn-outline-dark" type="button" onclick="extractPdfWithGemini()">Extrair PDF com Gemini (Escaneado/Imagem)</button>
+        <button id="btn-import" class="btn-primary" onclick="processAndImport()">Salvar no Google Sheets</button>
+        <button id="btn-ocr-gemini" class="btn-outline-dark" type="button" onclick="extractPdfWithGemini()">Extrair PDF com Gemini (Escaneado)</button>
       </div>
       <p id="import-msg" class="msg"></p>
     </section>
@@ -468,11 +426,11 @@
             <strong id="quiz-timer">00:00</strong>
           </div>
           <div class="timer-pill">
-            <small>Nesta Questão</small>
+            <small>Questão</small>
             <strong id="question-timer">00:00</strong>
           </div>
           <div class="timer-pill">
-            <small>Média / Questão</small>
+            <small>Média/Q</small>
             <strong id="avg-question-timer">0s</strong>
           </div>
         </div>
@@ -487,15 +445,15 @@
       </div>
     </section>
 
-    <!-- RECAPITULAÇÃO & GEMINI -->
+    <!-- RESULTADO & GEMINI -->
     <section id="view-result" class="hidden">
       <div class="card result-summary" id="result-summary"></div>
 
       <div class="card mt-20 gemini-box">
         <div class="gemini-header">
           <div>
-            <h2>🤖 Recapitulação Comentada com Gemini</h2>
-            <p class="muted">Explica o motivo da resposta correta, analisa o que você marcou e aponta o fundamento da banca.</p>
+            <h3>🤖 Recapitulação Comentada com Gemini</h3>
+            <p class="muted">Explicação técnica das questões erradas e fundamentos da banca.</p>
           </div>
           <button id="btn-gemini" class="btn-primary" onclick="requestGeminiExplanation()">
             ✨ Gerar Recapitulação com Gemini
@@ -505,7 +463,7 @@
       </div>
 
       <div class="card mt-20">
-        <h3>📋 Espelho de Respostas, Tempo por Questão & Gabarito</h3>
+        <h3>📋 Espelho de Respostas & Gabarito</h3>
         <div id="gabarito-list"></div>
       </div>
     </section>
