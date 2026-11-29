@@ -8,7 +8,8 @@ function normalizeText(str) {
     .trim();
 }
 
-let currentUser = JSON.parse(localStorage.getItem('estudeja_user') || 'null');
+let currentUser = null;
+try { currentUser = JSON.parse(localStorage.getItem('estudeja_user') || 'null'); } catch (e) { localStorage.removeItem('estudeja_user'); }
 let allExams = [];
 let availableDisciplines = [];
 let answeredMap = {};
@@ -36,7 +37,32 @@ const TROPHIES_CATALOG = [
   { id: 'marechal_xp', icon: '👑', nome: 'Marechal 1.000 XP', desc: 'Ultrapassou a marca de 1.000 pontos de experiência.' }
 ];
 
+
+function applySavedTheme() {
+  const saved = localStorage.getItem('estudeja_theme') || 'dark';
+  document.documentElement.setAttribute('data-theme', saved);
+  const btn = document.getElementById('btn-theme-toggle');
+  if (btn) btn.textContent = saved === 'dark' ? '☀️ Claro' : '🌙 Escuro';
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('estudeja_theme', next);
+  const btn = document.getElementById('btn-theme-toggle');
+  if (btn) btn.textContent = next === 'dark' ? '☀️ Claro' : '🌙 Escuro';
+}
+
+function applyAdminPermissions() {
+  const isAdmin = Boolean(currentUser && currentUser.perfil === 'admin');
+  document.querySelectorAll('.admin-only').forEach(el => {
+    el.classList.toggle('hidden', !isAdmin);
+  });
+}
+
 window.onload = () => {
+  applySavedTheme();
   if (currentUser) {
     initLoggedArea();
   } else {
@@ -45,6 +71,9 @@ window.onload = () => {
 };
 
 function showView(view) {
+  if (view === 'import' && (!currentUser || currentUser.perfil !== 'admin')) {
+    view = 'dashboard';
+  }
   ['auth', 'dashboard', 'arena', 'profile', 'exams', 'import', 'quiz', 'result'].forEach(v => {
     const el = document.getElementById('view-' + v);
     if (el) el.classList.add('hidden');
@@ -64,11 +93,28 @@ function switchAuthTab(tab) {
 }
 
 async function apiCall(payload) {
-  const res = await fetch(API_URL, {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  });
-  return await res.json();
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch (parseErr) {
+      return {
+        success: false,
+        message: 'O servidor não retornou JSON válido. Verifique se a URL do Apps Script está publicada para "Qualquer pessoa".'
+      };
+    }
+  } catch (err) {
+    return {
+      success: false,
+      message: 'Erro de conexão com o Apps Script: ' + err.message
+    };
+  }
 }
 
 // Renderiza bonequinho 3D estilizado em SVG com camadas de sombra/brilho e customização de cabelo, pele, roupa e acessório
@@ -140,45 +186,65 @@ function buildAvatar3DSVG(avatar, size = 120) {
   </svg>`;
 }
 
+function setAuthMessage(text, type) {
+  const msg = document.getElementById('auth-msg');
+  if (!msg) return;
+  if (!text) {
+    msg.classList.add('hidden');
+    msg.textContent = '';
+    return;
+  }
+  msg.className = 'auth-alert ' + (type || 'info');
+  msg.textContent = text;
+}
+
 async function handleLogin(e) {
   e.preventDefault();
-  const msg = document.getElementById('auth-msg');
-  msg.style.color = '#475569';
-  msg.textContent = 'Autenticando...';
+  const btn = document.getElementById('btn-login-submit');
+  if (btn) { btn.disabled = true; btn.textContent = 'Entrando...'; }
+  setAuthMessage('Verificando credenciais...', 'info');
+
   const res = await apiCall({
     action: 'login',
-    login: document.getElementById('login-id').value,
+    login: document.getElementById('login-id').value.trim(),
     senha: document.getElementById('login-pass').value
   });
-  if (res.success) {
+
+  if (btn) { btn.disabled = false; btn.textContent = 'Entrar na Plataforma'; }
+
+  if (res && res.success) {
+    setAuthMessage('', '');
     currentUser = res.user;
     localStorage.setItem('estudeja_user', JSON.stringify(currentUser));
     initLoggedArea();
   } else {
-    msg.style.color = '#b91c1c';
-    msg.textContent = res.message;
+    setAuthMessage((res && res.message) ? res.message : 'Usuário/e-mail ou senha incorretos.', 'error');
   }
 }
 
 async function handleRegister(e) {
   e.preventDefault();
-  const msg = document.getElementById('auth-msg');
-  msg.style.color = '#475569';
-  msg.textContent = 'Criando conta...';
+  const btn = document.getElementById('btn-reg-submit');
+  if (btn) { btn.disabled = true; btn.textContent = 'Cadastrando...'; }
+  setAuthMessage('Criando sua conta...', 'info');
+
   const res = await apiCall({
     action: 'register',
-    nome: document.getElementById('reg-name').value,
-    usuario: document.getElementById('reg-user').value,
-    email: document.getElementById('reg-email').value,
+    nome: document.getElementById('reg-name').value.trim(),
+    usuario: document.getElementById('reg-user').value.trim(),
+    email: document.getElementById('reg-email').value.trim(),
     senha: document.getElementById('reg-pass').value
   });
-  if (res.success) {
+
+  if (btn) { btn.disabled = false; btn.textContent = 'Cadastrar e Entrar'; }
+
+  if (res && res.success) {
+    setAuthMessage('', '');
     currentUser = res.user;
     localStorage.setItem('estudeja_user', JSON.stringify(currentUser));
     initLoggedArea();
   } else {
-    msg.style.color = '#b91c1c';
-    msg.textContent = res.message;
+    setAuthMessage((res && res.message) ? res.message : 'Não foi possível criar a conta.', 'error');
   }
 }
 
@@ -195,13 +261,19 @@ function updateHudDisplay() {
   const nivel = Number(currentUser.nivel) || (Math.floor(xp / 250) + 1);
   const titulo = currentUser.titulo || 'Calouro da Saúde';
 
-  document.getElementById('welcome-user').textContent = currentUser.nome;
-  document.getElementById('hud-level').textContent = `Nv. ${nivel}`;
-  document.getElementById('hud-title').textContent = `${titulo} • ${xp} XP`;
+  const elW = document.getElementById('welcome-user');
+  const elL = document.getElementById('hud-level');
+  const elT = document.getElementById('hud-title');
+  if (elW) elW.textContent = currentUser.nome;
+  if (elL) elL.textContent = `Nv. ${nivel}`;
+  if (elT) elT.textContent = `${xp} XP`;
 
-  document.getElementById('kpi-rank').textContent = `Nv. ${nivel} • ${titulo}`;
-  document.getElementById('kpi-xp').textContent = `${xp} XP`;
-  document.getElementById('kpi-avg-time').textContent = `${userStatsTempo.mediaSegPorQuestao || 0}s / questão`;
+  const elKR = document.getElementById('kpi-rank');
+  const elKX = document.getElementById('kpi-xp');
+  const elKT = document.getElementById('kpi-avg-time');
+  if (elKR) elKR.textContent = `Nv. ${nivel} • ${titulo}`;
+  if (elKX) elKX.textContent = `${xp} XP`;
+  if (elKT) elKT.textContent = `${userStatsTempo.mediaSegPorQuestao || 0}s / questão`;
 
   const tr = currentUser.trajeto || { metaQuestoes: 300, casasTotais: 20 };
   const totalFeitas = userStatsTempo.totalQuestoes || 0;
@@ -236,6 +308,7 @@ async function populateDisciplinesFilter() {
 
 async function initLoggedArea() {
   document.getElementById('user-controls').classList.remove('hidden');
+  applyAdminPermissions();
   updateHudDisplay();
   showView('dashboard');
 
@@ -268,31 +341,18 @@ function formatDuration(sec) {
 }
 
 function renderDashboard(data) {
-  const rBody = document.getElementById('ranking-body');
-  rBody.innerHTML = data.ranking.length
-    ? data.ranking.map((r, idx) => `
-      <tr>
-        <td>${idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : (idx + 1) + 'º'}</td>
-        <td>${r.nome}</td>
-        <td>${r.simulados}</td>
-        <td>${r.acertos}/${r.total_questoes}</td>
-        <td><strong>${r.aproveitamento}%</strong></td>
-      </tr>`).join('')
-    : '<tr><td colspan="5">Nenhum resultado registrado.</td></tr>';
-
   const hBody = document.getElementById('history-body');
+  if (!hBody) return;
   hBody.innerHTML = data.historico.length
-    ? data.historico.map(h => `
+    ? data.historico.slice(0, 10).map(h => `
       <tr>
         <td>${h.data}</td>
         <td>${h.titulo_prova}</td>
-        <td>${h.acertos}/${h.acertos + h.erros}</td>
-        <td><strong>${h.percentual}%</strong></td>
-        <td>${formatDuration(h.tempo_total_seg)}</td>
+        <td><strong>${h.percentual}%</strong> (${h.acertos}/${h.acertos + h.erros})</td>
         <td>${h.media_seg_questao || 0}s/q</td>
         <td>${h.revisao_d7}</td>
       </tr>`).join('')
-    : '<tr><td colspan="7">Nenhum treino realizado ainda.</td></tr>';
+    : '<tr><td colspan="5" class="muted">Nenhum treino realizado ainda.</td></tr>';
 }
 
 function updateModeUI() {
@@ -749,3 +809,417 @@ async function finishQuiz() {
   });
 
   const percentual = Math.round((acertos / quizQuestions.length) * 100);
+  const mediaSegQuestao = quizQuestions.length > 0 ? Math.round(secondsElapsed / quizQuestions.length) : 0;
+  const idProva = document.getElementById('select-exam').value;
+  const tituloProva = document.getElementById('quiz-title').textContent;
+
+  lastResultPayload = detalhes;
+
+  const submitRes = await apiCall({
+    action: 'submitExam',
+    id_usuario: currentUser.id,
+    nome_usuario: currentUser.nome,
+    id_prova: idProva,
+    titulo_prova: tituloProva,
+    acertos,
+    erros,
+    percentual,
+    tempo_total_seg: secondsElapsed,
+    media_seg_questao: mediaSegQuestao,
+    respostas: detalhes.map(d => ({ id: d.id_questao, m: d.marcada, g: d.gabarito, ok: d.acertou, t: d.tempo_seg }))
+  });
+
+  if (submitRes.success && submitRes.rpg) {
+    currentUser.xp = submitRes.rpg.xp;
+    currentUser.nivel = submitRes.rpg.nivel;
+    userStatsTempo.totalQuestoes = (userStatsTempo.totalQuestoes || 0) + quizQuestions.length;
+    userStatsTempo.totalSegundos = (userStatsTempo.totalSegundos || 0) + secondsElapsed;
+    userStatsTempo.mediaSegPorQuestao = Math.round(userStatsTempo.totalSegundos / userStatsTempo.totalQuestoes);
+    evaluateAutoTrophies(percentual);
+    localStorage.setItem('estudeja_user', JSON.stringify(currentUser));
+    updateHudDisplay();
+  }
+
+  const xpGanhoMsg = submitRes.xp_ganho ? ` • <strong>+${submitRes.xp_ganho} XP</strong> conquistados!` : '';
+
+  document.getElementById('result-summary').innerHTML = `
+    <h2>Resultado: ${percentual}% de aproveitamento ${xpGanhoMsg}</h2>
+    <p><strong>Acertos:</strong> ${acertos} • <strong>Erros:</strong> ${erros} • <strong>Tempo Total:</strong> ${formatDuration(secondsElapsed)} • <strong>Média/Questão:</strong> ${mediaSegQuestao}s</p>
+  `;
+
+  document.getElementById('gemini-output').textContent = 'Clique em "Gerar Recapitulação com Gemini" para receber a análise detalhada das questões.';
+
+  document.getElementById('gabarito-list').innerHTML = detalhes.map(d => `
+    <div class="review-card ${d.acertou ? 'correct' : 'wrong'}">
+      <strong>Questão ${d.numero} (${d.disciplina})</strong> —
+      Sua resposta: <b>${d.marcada}</b> | Gabarito: <b>${d.gabarito}</b> • ⏱️ ${d.tempo_seg}s
+      <p class="muted">${d.enunciado.substring(0, 200)}...</p>
+      ${d.comentario_base ? `<p style="margin:6px 0 0; font-size:0.88rem;"><b>Nota:</b> ${d.comentario_base}</p>` : ''}
+    </div>
+  `).join('');
+
+  showView('result');
+}
+
+async function requestGeminiExplanation() {
+  const out = document.getElementById('gemini-output');
+  const btn = document.getElementById('btn-gemini');
+  btn.disabled = true;
+  out.textContent = 'Gerando recapitulação comentada com Gemini...';
+
+  const erradas = lastResultPayload.filter(q => !q.acertou);
+  const alvo = (erradas.length > 0 ? erradas : lastResultPayload).slice(0, 15);
+
+  const res = await apiCall({
+    action: 'explainWithGemini',
+    questoes_revisao: alvo
+  });
+
+  btn.disabled = false;
+  out.textContent = res.success ? res.explanation : res.message;
+}
+
+// ============================================================================
+// IMPORTADOR DE PROVAS & GABARITOS
+// ============================================================================
+function toggleImportMode() {
+  const mode = document.getElementById('import-type').value;
+  document.getElementById('raw-text-box').classList.toggle('hidden', mode !== 'full_exam_text');
+}
+
+function toggleGabaritoField() {
+  const hasGab = document.getElementById('has-gabarito').value;
+  const showGab = hasGab === 'yes';
+  document.getElementById('gabarito-manual-box').classList.toggle('hidden', !showGab);
+  document.getElementById('gabarito-file-box').classList.toggle('hidden', !showGab);
+}
+
+async function extractTextFromPdf(arrayBuffer) {
+  if (!window.pdfjsLib) {
+    throw new Error('Biblioteca PDF.js não carregada.');
+  }
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  let fullText = '';
+  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+    const page = await pdf.getPage(pageNum);
+    const textContent = await page.getTextContent();
+    let lastY = null;
+    let pageStr = '';
+    for (const item of textContent.items) {
+      const currentY = item.transform ? item.transform[5] : null;
+      if (lastY !== null && currentY !== null && Math.abs(currentY - lastY) > 5) {
+        pageStr += '\n';
+      } else if (pageStr.length > 0 && !pageStr.endsWith(' ') && !pageStr.endsWith('\n')) {
+        pageStr += ' ';
+      }
+      pageStr += item.str;
+      lastY = currentY;
+    }
+    fullText += pageStr + '\n\n';
+  }
+  return fullText;
+}
+
+async function readAnyFileContent(file) {
+  if (file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf') {
+    const buffer = await file.arrayBuffer();
+    return await extractTextFromPdf(buffer);
+  }
+  return await file.text();
+}
+
+async function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      resolve(base64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleFileSelected(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const statusEl = document.getElementById('file-status');
+  const rawBox = document.getElementById('raw-exam-text');
+  const importTypeSel = document.getElementById('import-type');
+  const msgEl = document.getElementById('import-msg');
+
+  msgEl.textContent = '';
+  statusEl.textContent = `Lendo "${file.name}"...`;
+  try {
+    const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+    lastSelectedPdfFile = isPdf ? file : null;
+
+    const extracted = await readAnyFileContent(file);
+    const trimmed = (extracted || '').trim();
+    uploadedFileContent = trimmed;
+    if (rawBox) rawBox.value = trimmed;
+
+    if (file.name.toLowerCase().endsWith('.json')) {
+      importTypeSel.value = 'json_file';
+    } else {
+      importTypeSel.value = 'full_exam_text';
+    }
+    toggleImportMode();
+
+    if (isPdf && trimmed.length < 100) {
+      statusEl.textContent = `PDF "${file.name}" escaneado/imagem (${trimmed.length} caracteres). Clique em "Extrair PDF com Gemini".`;
+    } else {
+      statusEl.textContent = `Prova carregada: ${file.name} (${trimmed.length} caracteres).`;
+    }
+  } catch (err) {
+    statusEl.textContent = `Erro ao ler prova: ${err.message}`;
+  }
+}
+
+async function extractPdfWithGemini() {
+  const msgEl = document.getElementById('import-msg');
+  const btnOcr = document.getElementById('btn-ocr-gemini');
+  const rawBox = document.getElementById('raw-exam-text');
+  const statusEl = document.getElementById('file-status');
+
+  if (!lastSelectedPdfFile) {
+    msgEl.style.color = '#b91c1c';
+    msgEl.textContent = 'Selecione primeiro um arquivo PDF no campo "Anexar Arquivo da Prova".';
+    return;
+  }
+
+  btnOcr.disabled = true;
+  msgEl.style.color = '#0f766e';
+  msgEl.textContent = 'Enviando PDF ao Gemini para extrair o texto das questões...';
+
+  try {
+    const base64Data = await fileToBase64(lastSelectedPdfFile);
+    const res = await apiCall({
+      action: 'extractTextFromPdfBase64',
+      file_name: lastSelectedPdfFile.name,
+      mime_type: 'application/pdf',
+      base64_data: base64Data
+    });
+
+    btnOcr.disabled = false;
+    if (res.success && res.text) {
+      uploadedFileContent = res.text.trim();
+      if (rawBox) rawBox.value = uploadedFileContent;
+      statusEl.textContent = `Texto extraído via Gemini: ${lastSelectedPdfFile.name} (${uploadedFileContent.length} caracteres).`;
+      msgEl.style.color = '#15803d';
+      msgEl.textContent = 'Texto extraído com sucesso! Confira abaixo e clique em "Processar e Salvar".';
+    } else {
+      msgEl.style.color = '#b91c1c';
+      msgEl.textContent = res.message || 'Não foi possível extrair o texto do PDF.';
+    }
+  } catch (err) {
+    btnOcr.disabled = false;
+    msgEl.style.color = '#b91c1c';
+    msgEl.textContent = 'Erro ao extrair PDF com Gemini: ' + err.message;
+  }
+}
+
+async function handleGabaritoFileSelected(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const statusEl = document.getElementById('gabarito-file-status');
+  const gabBox = document.getElementById('input-gabarito-seq');
+
+  statusEl.textContent = `Lendo gabarito "${file.name}"...`;
+  try {
+    const extracted = await readAnyFileContent(file);
+    const parsedMap = parseManualGabaritoMap(extracted);
+    const keys = Object.keys(parsedMap).map(Number).sort((a, b) => a - b);
+
+    if (keys.length > 0) {
+      gabBox.value = keys.map(k => `${k}-${parsedMap[k]}`).join(', ');
+      statusEl.textContent = `Gabarito carregado: ${keys.length} respostas identificadas.`;
+    } else {
+      gabBox.value = extracted.trim();
+      statusEl.textContent = `Arquivo "${file.name}" carregado.`;
+    }
+  } catch (err) {
+    statusEl.textContent = `Erro ao ler gabarito: ${err.message}`;
+  }
+}
+
+function parseManualGabaritoMap(seqStr) {
+  const map = {};
+  if (!seqStr || !seqStr.trim()) return map;
+
+  if (seqStr.trim().startsWith('{') || seqStr.trim().startsWith('[')) {
+    try {
+      const obj = JSON.parse(seqStr);
+      if (Array.isArray(obj)) {
+        obj.forEach((item, idx) => {
+          if (typeof item === 'string') map[idx + 1] = item.trim().toUpperCase();
+          else if (item && item.numero && item.gabarito) map[Number(item.numero)] = String(item.gabarito).trim().toUpperCase();
+        });
+        return map;
+      } else if (typeof obj === 'object') {
+        Object.entries(obj).forEach(([k, v]) => {
+          const num = Number(String(k).replace(/\D/g, ''));
+          if (num && typeof v === 'string') map[num] = v.trim().toUpperCase();
+        });
+        if (Object.keys(map).length > 0) return map;
+      }
+    } catch (e) {}
+  }
+
+  const pairs = seqStr.match(/(?:Q|QUEST[ÃA]O)?\s*0*(\d+)\s*[-:=.)\s]\s*(ANULADA|[A-Ea-eN])\b/gi);
+  if (pairs && pairs.length > 0) {
+    pairs.forEach(p => {
+      const m = p.match(/(?:Q|QUEST[ÃA]O)?\s*0*(\d+)\s*[-:=.)\s]\s*(ANULADA|[A-Ea-eN])\b/i);
+      if (m) {
+        const num = Number(m[1]);
+        const val = m[2].toUpperCase();
+        if (num > 0 && num <= 200) map[num] = val;
+      }
+    });
+    return map;
+  }
+
+  const lettersOnly = seqStr.replace(/[^A-Ea-e]/g, '').toUpperCase();
+  if (lettersOnly.length >= 5) {
+    for (let i = 0; i < lettersOnly.length; i++) {
+      map[i + 1] = lettersOnly[i];
+    }
+  }
+  return map;
+}
+
+function parseQuestionsFromText(text, examId, gabMap, useAiWhenEmpty) {
+  const defaultGab = useAiWhenEmpty ? 'IA' : '';
+  const blocks = text.split(/\n(?=\s*(?:QUEST[ÃA]O\s+)?\d+[.)\-]\s)/i);
+  const questions = [];
+
+  blocks.forEach((blk, index) => {
+    const clean = blk.trim();
+    if (!clean) return;
+    const numMatch = clean.match(/^(?:QUEST[ÃA]O\s+)?(\d+)[.)\-]?/i);
+    const numero = numMatch ? Number(numMatch[1]) : (index + 1);
+
+    const altA = (clean.match(/\(?A\)?[.)]\s*([\s\S]*?)(?=\n\s*\(?B\)?[.)]|$)/i) || [])[1] || '';
+    const altB = (clean.match(/\(?B\)?[.)]\s*([\s\S]*?)(?=\n\s*\(?C\)?[.)]|$)/i) || [])[1] || '';
+    const altC = (clean.match(/\(?C\)?[.)]\s*([\s\S]*?)(?=\n\s*\(?D\)?[.)]|$)/i) || [])[1] || '';
+    const altD = (clean.match(/\(?D\)?[.)]\s*([\s\S]*?)(?=\n\s*\(?E\)?[.)]|$)/i) || [])[1] || '';
+    const altE = (clean.match(/\(?E\)?[.)]\s*([\s\S]*?)$/i) || [])[1] || '';
+
+    const enunciado = clean.split(/\n\s*\(?A\)?[.)]/i)[0].replace(/^(?:QUEST[ÃA]O\s+)?\d+[.)\-]\s*/i, '').trim();
+
+    if (enunciado && (altA || altB)) {
+      questions.push({
+        id_questao: `${examId}-Q${numero}`,
+        id_prova: examId,
+        numero,
+        disciplina: 'Conhecimentos Gerais',
+        enunciado,
+        alt_a: altA.trim(),
+        alt_b: altB.trim(),
+        alt_c: altC.trim(),
+        alt_d: altD.trim(),
+        alt_e: altE.trim(),
+        gabarito: gabMap[numero] || defaultGab,
+        comentario_base: ''
+      });
+    }
+  });
+
+  return questions;
+}
+
+async function processAndImport() {
+  const msg = document.getElementById('import-msg');
+  const btn = document.getElementById('btn-import');
+  const importType = document.getElementById('import-type').value;
+  const useAiWhenEmpty = document.getElementById('has-gabarito').value === 'no_ai';
+  const gabMap = parseManualGabaritoMap(document.getElementById('input-gabarito-seq').value);
+
+  const customTitle = document.getElementById('meta-exam-title').value.trim();
+  const customBanca = document.getElementById('meta-exam-banca').value.trim();
+  const rawVal = (document.getElementById('raw-exam-text') ? document.getElementById('raw-exam-text').value : '').trim();
+  const content = (rawVal || uploadedFileContent || '').trim();
+
+  if (!content) {
+    msg.style.color = '#b91c1c';
+    msg.textContent = 'Anexe um arquivo ou cole o conteúdo da prova antes de enviar.';
+    return;
+  }
+
+  btn.disabled = true;
+  msg.style.color = '#0f766e';
+  msg.textContent = 'Processando e enviando para o Google Sheets...';
+
+  try {
+    let payload = null;
+
+    if (importType === 'json_file' || content.startsWith('{')) {
+      const parsed = JSON.parse(content);
+      const exam = parsed.exam || {
+        id_prova: 'PROVA-' + Date.now(),
+        titulo: customTitle || 'Prova Importada',
+        banca: customBanca || 'Banca',
+        ano: new Date().getFullYear(),
+        cargo: 'Concursos',
+        area: 'Multidisciplinar',
+        total_questoes: (parsed.questions || []).length
+      };
+      if (customTitle) exam.titulo = customTitle;
+      if (customBanca) exam.banca = customBanca;
+
+      const questions = (parsed.questions || []).map((q, i) => ({
+        ...q,
+        id_prova: exam.id_prova,
+        gabarito: gabMap[q.numero] || q.gabarito || (useAiWhenEmpty ? 'IA' : '')
+      }));
+      payload = { exam, questions };
+    } else {
+      const examId = 'PROVA-' + Date.now();
+      const questions = parseQuestionsFromText(content, examId, gabMap, useAiWhenEmpty);
+      if (!questions.length) {
+        throw new Error('Não foi possível identificar questões numeradas com alternativas A-E no texto.');
+      }
+      payload = {
+        exam: {
+          id_prova: examId,
+          titulo: customTitle || 'Prova Completa Anexada',
+          banca: customBanca || 'Banca / Concurso',
+          ano: new Date().getFullYear(),
+          cargo: 'Concursos',
+          area: 'Multidisciplinar',
+          total_questoes: questions.length
+        },
+        questions
+      };
+    }
+
+    const res = await apiCall({
+      action: 'importQuestionsBatch',
+      id_usuario: currentUser ? currentUser.id : '',
+      exam: payload.exam,
+      questions: payload.questions
+    });
+
+    btn.disabled = false;
+    if (res.success) {
+      unlockTrophyLocal('mecenas_provas');
+      if (currentUser) {
+        currentUser.xp = (Number(currentUser.xp) || 0) + 150;
+        localStorage.setItem('estudeja_user', JSON.stringify(currentUser));
+      }
+      msg.style.color = '#15803d';
+      msg.textContent = `${res.imported} questões salvas na prova "${payload.exam.titulo}"! (+150 XP e Troféu Mecenas desbloqueado)`;
+      uploadedFileContent = '';
+      lastSelectedPdfFile = null;
+      await initLoggedArea();
+    } else {
+      msg.style.color = '#b91c1c';
+      msg.textContent = res.message;
+    }
+  } catch (err) {
+    btn.disabled = false;
+    msg.style.color = '#b91c1c';
+    msg.textContent = 'Erro ao processar arquivo: ' + err.message;
+  }
+}
