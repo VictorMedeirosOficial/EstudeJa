@@ -38,21 +38,7 @@ const TROPHIES_CATALOG = [
 ];
 
 
-function applySavedTheme() {
-  const saved = localStorage.getItem('estudeja_theme') || 'dark';
-  document.documentElement.setAttribute('data-theme', saved);
-  const btn = document.getElementById('btn-theme-toggle');
-  if (btn) btn.textContent = saved === 'dark' ? '☀️ Claro' : '🌙 Escuro';
-}
 
-function toggleTheme() {
-  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-  const next = cur === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', next);
-  localStorage.setItem('estudeja_theme', next);
-  const btn = document.getElementById('btn-theme-toggle');
-  if (btn) btn.textContent = next === 'dark' ? '☀️ Claro' : '🌙 Escuro';
-}
 
 function applyAdminPermissions() {
   const isAdmin = Boolean(currentUser && currentUser.perfil === 'admin');
@@ -62,7 +48,6 @@ function applyAdminPermissions() {
 }
 
 window.onload = () => {
-  applySavedTheme();
   if (currentUser) {
     initLoggedArea();
   } else {
@@ -80,7 +65,7 @@ function showView(view) {
   });
   document.getElementById('view-' + view).classList.remove('hidden');
   if (view === 'exams') renderExamsCatalog();
-  if (view === 'arena') loadArena();
+  if (view === 'arena') { initArenaBoardGame(); }
   if (view === 'profile') renderProfilePage();
 }
 
@@ -1222,4 +1207,531 @@ async function processAndImport() {
     msg.style.color = '#b91c1c';
     msg.textContent = 'Erro ao processar arquivo: ' + err.message;
   }
+}
+
+
+// ============================================================================
+// ARENA v12: TABULEIRO 60 CASAS, DADOS, PRENDAS, PROPOSTAS, DUELOS, QUIZ RÁPIDO & CHAT
+// ============================================================================
+let arenaQuestionBank = [];
+let arenaBoardState = {
+  players: [],
+  turnIndex: 0,
+  jumpingPlayerId: null,
+  boardTypes: [],
+  logs: []
+};
+let quickDuelState = null;
+
+const PRENDAS_LIST = [
+  { titulo: 'Prenda do Plantão', texto: 'Escreva no Chat da Arena 1 dica ou macete rápido de estudo para os colegas (ou perca 15 pts)!', ptsDelta: 15 },
+  { titulo: 'Esqueceu o Estetoscópio!', texto: 'Volte 2 casas para buscar seu material de plantão.', moveDelta: -2 },
+  { titulo: 'Revisão Relâmpago', texto: 'Você caiu em uma pegadinha de banca! Perca 20 pontos de arena.', ptsDelta: -20 },
+  { titulo: 'Café da Madrugada', texto: 'Energia extra! Ganhe +25 pontos e avance 1 casa.', ptsDelta: 25, moveDelta: 1 }
+];
+
+const PROPOSTAS_LIST = [
+  { titulo: 'Baú da UTI (Atalho)', texto: 'Você encontrou um protocolo ouro! Aceita pular +3 casas agora?', type: 'jump', val: 3 },
+  { titulo: 'Aposta Dobrada', texto: 'Proposta: pague 20 pts agora para tentar uma questão bônus que vale +60 pts e +2 casas?', type: 'bet', cost: 20, reward: 60 },
+  { titulo: 'Escudo do Aprovado', texto: 'Você ganhou +40 pontos de bônus estratégico!', type: 'bonus', val: 40 }
+];
+
+function buildBoard60Types() {
+  const types = [];
+  for (let i = 1; i <= 60; i++) {
+    if (i === 60) types.push('final');
+    else if (i % 10 === 0) types.push('duelo');
+    else if (i % 7 === 0) types.push('prenda');
+    else if (i % 9 === 0) types.push('proposta');
+    else if (i % 3 === 0) types.push('desafio');
+    else types.push('facil');
+  }
+  return types;
+}
+
+function switchArenaSubtab(tab) {
+  ['board', 'quick', 'social'].forEach(t => {
+    const p = document.getElementById('arena-panel-' + t);
+    const b = document.getElementById('subtab-' + t);
+    if (p) p.classList.toggle('hidden', t !== tab);
+    if (b) b.classList.toggle('active-nav', t === tab);
+  });
+  if (tab === 'social') loadArenaSocialOnly();
+}
+
+async function ensureArenaQuestionsLoaded() {
+  if (arenaQuestionBank.length > 0) return arenaQuestionBank;
+  const res = await apiCall({ action: 'getQuestions', id_prova: 'ALL', disciplina: 'ALL' });
+  if (res.success && Array.isArray(res.questions)) {
+    arenaQuestionBank = res.questions;
+  }
+  return arenaQuestionBank;
+}
+
+function syncArenaSelectors() {
+  const selBoardDisc = document.getElementById('arena-board-disc');
+  const selMy = document.getElementById('quick-my-topic');
+  const selOpp = document.getElementById('quick-opp-topic');
+  const opts = '<option value="ALL">Todas as matérias</option>' +
+    availableDisciplines.map(d => `<option value="${d}">${d}</option>`).join('');
+  if (selBoardDisc) selBoardDisc.innerHTML = opts;
+  if (selMy) selMy.innerHTML = opts;
+  if (selOpp) selOpp.innerHTML = opts;
+}
+
+async function initArenaBoardGame() {
+  await ensureArenaQuestionsLoaded();
+  syncArenaSelectors();
+  const count = Number(document.getElementById('arena-player-count')?.value || 2);
+  const myAvatar = currentUser.avatar || { classe: 'enfermeiro_tatico', pele: '#f1c27d', cabelo: 'curto', corCabelo: '#1e293b', jaleco: '#0f766e', acessorio: 'estetoscopio' };
+
+  const botAvatars = [
+    { classe: 'oficial_militar', pele: '#c68642', cabelo: 'topete', corCabelo: '#0f172a', jaleco: '#1e3a8a', acessorio: 'boina' },
+    { classe: 'estrategista_tech', pele: '#fde0c2', cabelo: 'longo', corCabelo: '#7c2d12', jaleco: '#7c3aed', acessorio: 'oculos' }
+  ];
+
+  const players = [
+    { id: currentUser.id, nome: currentUser.nome + ' (Você)', isBot: false, pos: 1, pts: 100, avatar: myAvatar }
+  ];
+  if (count >= 2) {
+    players.push({ id: 'BOT-1', nome: 'Tenente Rival', isBot: true, pos: 1, pts: 100, avatar: botAvatars[0] });
+  }
+  if (count >= 3) {
+    players.push({ id: 'BOT-2', nome: 'Estrategista Alfa', isBot: true, pos: 1, pts: 100, avatar: botAvatars[1] });
+  }
+
+  arenaBoardState = {
+    players,
+    turnIndex: 0,
+    jumpingPlayerId: null,
+    boardTypes: buildBoard60Types(),
+    logs: ['🎲 Partida iniciada! Chegue primeiro à Casa 60 para vencer.']
+  };
+
+  renderArenaBoard60();
+  loadArenaChatAndSocial();
+}
+
+function addArenaLog(msg) {
+  arenaBoardState.logs.unshift(msg);
+  arenaBoardState.logs = arenaBoardState.logs.slice(0, 20);
+  const el = document.getElementById('arena-game-log');
+  if (el) el.innerHTML = arenaBoardState.logs.map(l => `<div>• ${l}</div>`).join('');
+}
+
+function renderArenaBoard60() {
+  const strip = document.getElementById('arena-turn-strip');
+  if (strip) {
+    strip.innerHTML = arenaBoardState.players.map((p, idx) => {
+      const isTurn = idx === arenaBoardState.turnIndex;
+      const animClass = arenaBoardState.jumpingPlayerId === p.id ? 'pawn-jumping' : 'pawn-idle';
+      return `
+        <div class="turn-player-pill ${isTurn ? 'active-turn' : ''}">
+          <div class="${animClass}">${buildAvatar3DSVG(p.avatar, 48)}</div>
+          <div>
+            <strong>${p.nome}</strong><br/>
+            <small class="muted">Casa <b>${p.pos}/60</b> • ⭐ ${p.pts} pts ${isTurn ? '• <b>Sua vez!</b>' : ''}</small>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  const grid = document.getElementById('arena-60-grid');
+  if (!grid) return;
+
+  const iconMap = { facil: '🟢', desafio: '🔵', duelo: '⚔️', prenda: '🎭', proposta: '🎁', final: '🏰' };
+  let html = '';
+  for (let i = 1; i <= 60; i++) {
+    const t = arenaBoardState.boardTypes[i - 1] || 'facil';
+    const here = arenaBoardState.players.filter(p => p.pos === i);
+    const pawnsHtml = here.map(p => {
+      const cls = arenaBoardState.jumpingPlayerId === p.id ? 'pawn-jumping' : 'pawn-idle';
+      return `<span class="${cls}" title="${p.nome}">${buildAvatar3DSVG(p.avatar, 30)}</span>`;
+    }).join('');
+
+    html += `
+      <div class="tile-60 t-${t}">
+        <span>${i} ${iconMap[t]}</span>
+        <div class="tile-60-pawns">${pawnsHtml}</div>
+      </div>
+    `;
+  }
+  grid.innerHTML = html;
+
+  const logEl = document.getElementById('arena-game-log');
+  if (logEl) logEl.innerHTML = arenaBoardState.logs.map(l => `<div>• ${l}</div>`).join('');
+}
+
+async function animatePlayerJump(player, targetPos) {
+  const clamped = Math.max(1, Math.min(60, targetPos));
+  arenaBoardState.jumpingPlayerId = player.id;
+  const step = clamped >= player.pos ? 1 : -1;
+  while (player.pos !== clamped) {
+    player.pos += step;
+    renderArenaBoard60();
+    await new Promise(r => setTimeout(r, 260));
+  }
+  arenaBoardState.jumpingPlayerId = null;
+  renderArenaBoard60();
+
+  if (player.pos >= 60) {
+    addArenaLog(`🏆 ${player.nome} alcançou a Casa 60 e VENCEU a partida!`);
+    alert(`🏆 ${player.nome} chegou na Casa 60 e venceu o Tabuleiro da Arena!`);
+  }
+}
+
+function getRandomArenaQuestion(discFilter) {
+  const target = normalizeText(discFilter);
+  let pool = arenaQuestionBank;
+  if (discFilter && discFilter !== 'ALL') {
+    const filtered = arenaQuestionBank.filter(q => normalizeText(q.disciplina).includes(target));
+    if (filtered.length > 0) pool = filtered;
+  }
+  if (!pool.length) return null;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function closeArenaModal() {
+  document.getElementById('arena-modal').classList.add('hidden');
+}
+
+function advanceBoardTurn() {
+  arenaBoardState.turnIndex = (arenaBoardState.turnIndex + 1) % arenaBoardState.players.length;
+  renderArenaBoard60();
+  const nextP = arenaBoardState.players[arenaBoardState.turnIndex];
+  if (nextP && nextP.isBot && nextP.pos < 60) {
+    setTimeout(() => runBotBoardTurn(nextP), 900);
+  }
+}
+
+async function runBotBoardTurn(bot) {
+  const dice = Math.floor(Math.random() * 6) + 1;
+  const acertou = Math.random() < 0.65;
+  if (acertou) {
+    bot.pts += 20;
+    addArenaLog(`🤖 ${bot.nome} tirou ${dice} no dado, acertou a questão e pulou para a Casa ${Math.min(60, bot.pos + dice)}!`);
+    await animatePlayerJump(bot, bot.pos + dice);
+  } else {
+    addArenaLog(`🤖 ${bot.nome} tirou ${dice}, mas errou a questão e ficou parado na Casa ${bot.pos}.`);
+  }
+  advanceBoardTurn();
+}
+
+async function rollArenaDice() {
+  if (!arenaBoardState.players.length) await initArenaBoardGame();
+  const player = arenaBoardState.players[arenaBoardState.turnIndex];
+  if (!player || player.isBot) return;
+
+  const dice = Math.floor(Math.random() * 6) + 1;
+  const nextTileIndex = Math.min(60, player.pos + dice);
+  const tileType = arenaBoardState.boardTypes[nextTileIndex - 1] || 'facil';
+  const disc = document.getElementById('arena-board-disc')?.value || 'ALL';
+
+  addArenaLog(`🎲 ${player.nome} rolou o dado e tirou ${dice} (alvo: Casa ${nextTileIndex}).`);
+
+  if (tileType === 'prenda') {
+    const prenda = PRENDAS_LIST[Math.floor(Math.random() * PRENDAS_LIST.length)];
+    showArenaModal('🎭 Casa Prenda!', `Casa ${nextTileIndex}`, `
+      <p><strong>${prenda.titulo}</strong></p>
+      <p>${prenda.texto}</p>
+    `, `<button class="btn-primary" onclick="resolvePrenda(${dice}, ${prenda.ptsDelta || 0}, ${prenda.moveDelta || 0})">Cumprir Prenda</button>`);
+    return;
+  }
+
+  if (tileType === 'proposta') {
+    const prop = PROPOSTAS_LIST[Math.floor(Math.random() * PROPOSTAS_LIST.length)];
+    showArenaModal('🎁 Proposta Especial!', `Casa ${nextTileIndex}`, `
+      <p><strong>${prop.titulo}</strong></p>
+      <p>${prop.texto}</p>
+    `, `
+      <button class="btn-outline-dark" onclick="closeArenaModal(); advanceBoardTurn();">Recusar</button>
+      <button class="btn-primary" onclick="resolveProposta('${prop.type}', ${prop.val || 0}, ${prop.cost || 0}, ${prop.reward || 0}, ${dice})">Aceitar Proposta</button>
+    `);
+    return;
+  }
+
+  if (tileType === 'duelo' && arenaBoardState.players.length > 1) {
+    openChallengeModal(dice);
+    return;
+  }
+
+  const q = getRandomArenaQuestion(disc);
+  if (!q) {
+    await animatePlayerJump(player, player.pos + dice);
+    advanceBoardTurn();
+    return;
+  }
+
+  const labelTipo = tileType === 'desafio' ? '🔵 Desafio (Média/Difícil — +35 pts)' : '🟢 Casa Fácil (+20 pts)';
+  const ptsGain = tileType === 'desafio' ? 35 : 20;
+
+  let altsHtml = '';
+  ['A', 'B', 'C', 'D', 'E'].forEach(l => {
+    if (q.alternativas[l]) {
+      altsHtml += `<div class="option-item" onclick="answerBoardQuestion('${l}', '${q.gabarito}', ${dice}, ${ptsGain})"><strong>(${l})</strong><span>${q.alternativas[l]}</span></div>`;
+    }
+  });
+
+  showArenaModal(`🎲 Dado: ${dice} — Responda para avançar!`, labelTipo, `
+    <p style="white-space:pre-wrap; line-height:1.5;"><strong>[${q.disciplina}]</strong> ${q.enunciado}</p>
+    ${altsHtml}
+  `, `<button class="btn-outline-dark" onclick="closeArenaModal(); advanceBoardTurn();">Pular (ficar parado)</button>`);
+}
+
+function showArenaModal(title, badge, bodyHtml, footerHtml) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-badge').textContent = badge;
+  document.getElementById('modal-body').innerHTML = bodyHtml;
+  document.getElementById('modal-footer').innerHTML = footerHtml;
+  document.getElementById('arena-modal').classList.remove('hidden');
+}
+
+async function answerBoardQuestion(chosen, gabarito, dice, ptsGain) {
+  closeArenaModal();
+  const player = arenaBoardState.players[arenaBoardState.turnIndex];
+  if (chosen === gabarito || !gabarito || gabarito === 'ANULADA') {
+    player.pts += ptsGain;
+    addArenaLog(`✅ ${player.nome} ACERTOU! Ganhou +${ptsGain} pts e pulou ${dice} casas.`);
+    await animatePlayerJump(player, player.pos + dice);
+  } else {
+    addArenaLog(`❌ ${player.nome} errou (Gabarito: ${gabarito}) e ficou parado na Casa ${player.pos}.`);
+  }
+  advanceBoardTurn();
+}
+
+async function resolvePrenda(dice, ptsDelta, moveDelta) {
+  closeArenaModal();
+  const player = arenaBoardState.players[arenaBoardState.turnIndex];
+  player.pts = Math.max(0, player.pts + ptsDelta);
+  addArenaLog(`🎭 ${player.nome} cumpriu a prenda (${ptsDelta >= 0 ? '+' : ''}${ptsDelta} pts).`);
+  await animatePlayerJump(player, player.pos + dice + moveDelta);
+  advanceBoardTurn();
+}
+
+async function resolveProposta(type, val, cost, reward, dice) {
+  closeArenaModal();
+  const player = arenaBoardState.players[arenaBoardState.turnIndex];
+  if (type === 'jump') {
+    addArenaLog(`🎁 ${player.nome} usou o Atalho da UTI e avançou +${val} casas!`);
+    await animatePlayerJump(player, player.pos + dice + val);
+  } else if (type === 'bonus') {
+    player.pts += val;
+    addArenaLog(`🎁 ${player.nome} recebeu +${val} pontos do baú!`);
+    await animatePlayerJump(player, player.pos + dice);
+  } else if (type === 'bet') {
+    if (player.pts >= cost) {
+      player.pts -= cost;
+      player.pts += reward;
+      addArenaLog(`🎁 ${player.nome} venceu a Aposta Dobrada (+${reward - cost} pts líquidos)!`);
+      await animatePlayerJump(player, player.pos + dice + 2);
+    }
+  }
+  advanceBoardTurn();
+}
+
+function openChallengeModal(diceBonus = 0) {
+  if (arenaBoardState.players.length < 2) {
+    alert('Selecione 2 ou 3 jogadores no topo do tabuleiro para desafiar um adversário!');
+    return;
+  }
+  const me = arenaBoardState.players[0];
+  const opp = arenaBoardState.players[1];
+  const disc = document.getElementById('arena-board-disc')?.value || 'ALL';
+  const q = getRandomArenaQuestion(disc);
+
+  showArenaModal('⚔️ Desafio no Tabuleiro!', 'Duelo Direto', `
+    <p>Você desafiou <strong>${opp.nome}</strong>!</p>
+    <p class="muted">Regra: O adversário pode <strong>pagar 30 pontos</strong> para pular, ou <strong>responder a questão escolhida</strong>. Se ele acertar, você volta 1 casa; se ele errar, você avança +1 casa!</p>
+    <div style="background:#f8fafc; padding:10px; border-radius:10px; margin-top:8px; font-size:0.86rem;">
+      <strong>Questão lançada ao adversário:</strong><br/>${q ? q.enunciado.substring(0, 180) + '...' : 'Questão surpresa da Arena'}
+    </div>
+  `, `
+    <button class="btn-outline-dark" onclick="resolveDuelChoice('pay', ${diceBonus})">Adversário Paga 30 pts para Pular</button>
+    <button class="btn-primary" onclick="resolveDuelChoice('answer', ${diceBonus})">Adversário Responde a Questão</button>
+  `);
+}
+
+async function resolveDuelChoice(choice, diceBonus) {
+  closeArenaModal();
+  const me = arenaBoardState.players[0];
+  const opp = arenaBoardState.players[1];
+
+  if (choice === 'pay') {
+    opp.pts = Math.max(0, opp.pts - 30);
+    me.pts += 30;
+    addArenaLog(`💰 ${opp.nome} pagou 30 pts para pular o desafio de ${me.nome}!`);
+    renderArenaBoard60();
+  } else {
+    const oppAcertou = Math.random() < 0.45;
+    if (oppAcertou) {
+      addArenaLog(`🛡️ ${opp.nome} ACERTOU seu desafio! Você voltou 1 casa.`);
+      await animatePlayerJump(me, me.pos - 1);
+    } else {
+      me.pts += 25;
+      addArenaLog(`⚔️ ${opp.nome} ERROU seu desafio! Você avançou +1 casa e ganhou +25 pts!`);
+      await animatePlayerJump(me, me.pos + 1 + (diceBonus ? 1 : 0));
+    }
+  }
+  advanceBoardTurn();
+}
+
+// ============================================================================
+// CHAT DA ARENA
+// ============================================================================
+async function loadArenaChatAndSocial() {
+  const res = await apiCall({ action: 'getArenaData', id_usuario: currentUser.id });
+  if (!res.success) return;
+
+  const chatBox = document.getElementById('arena-chat-box');
+  if (chatBox) {
+    const chats = (res.feed || []).filter(f => f.tipo === 'CHAT' || f.tipo === 'DESAFIO' || f.tipo === 'CUTUCADA').slice(0, 20).reverse();
+    chatBox.innerHTML = chats.length
+      ? chats.map(c => {
+          const isMe = String(c.de_id) === String(currentUser.id);
+          return `<div class="chat-bubble ${isMe ? 'me' : ''}"><strong>${c.de_nome}</strong> <small class="muted">${c.data}</small><br/>${c.mensagem}</div>`;
+        }).join('')
+      : '<p class="muted">Nenhuma mensagem ainda. Mande um oi para a turma!</p>';
+    chatBox.scrollTop = chatBox.scrollHeight;
+  }
+
+  // Popular adversários no Quiz Rápido
+  const selOpp = document.getElementById('quick-opponent');
+  if (selOpp && res.players) {
+    selOpp.innerHTML = '<option value="BOT_TENENTE">Tenente Rival (IA)</option>' +
+      res.players.filter(p => String(p.id) !== String(currentUser.id))
+        .map(p => `<option value="${p.id}">${p.nome} (Nv.${p.nivel})</option>`).join('');
+  }
+}
+
+async function sendArenaChat(e) {
+  e.preventDefault();
+  const inp = document.getElementById('arena-chat-input');
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = '';
+
+  await apiCall({
+    action: 'sendArenaAction',
+    de_id: currentUser.id,
+    de_nome: currentUser.nome,
+    para_id: 'ARENA',
+    para_nome: 'Todos',
+    tipo: 'CHAT',
+    mensagem: text
+  });
+  loadArenaChatAndSocial();
+}
+
+// ============================================================================
+// QUIZ RÁPIDO (DUELO POR ASSUNTO — 5 QUESTÕES)
+// ============================================================================
+async function startQuickDuel() {
+  await ensureArenaQuestionsLoaded();
+  const myTopic = document.getElementById('quick-my-topic').value;
+  const oppTopic = document.getElementById('quick-opp-topic').value;
+  const oppName = document.getElementById('quick-opponent').selectedOptions[0].text;
+
+  const qList = [];
+  for (let i = 0; i < 5; i++) {
+    const t = i % 2 === 0 ? myTopic : oppTopic;
+    const q = getRandomArenaQuestion(t);
+    if (q) qList.push(q);
+  }
+  if (!qList.length) {
+    alert('Importe questões primeiro para jogar o Quiz Rápido!');
+    return;
+  }
+
+  quickDuelState = {
+    oppName,
+    questions: qList,
+    idx: 0,
+    myScore: 0,
+    oppScore: 0
+  };
+  document.getElementById('quick-duel-stage').classList.remove('hidden');
+  renderQuickDuelQuestion();
+}
+
+function renderQuickDuelQuestion() {
+  const st = quickDuelState;
+  document.getElementById('quick-duel-score').innerHTML = `
+    <div>👤 <strong>${currentUser.nome}:</strong> ${st.myScore} pts</div>
+    <div>Rodada ${st.idx + 1} / ${st.questions.length}</div>
+    <div>⚔️ <strong>${st.oppName}:</strong> ${st.oppScore} pts</div>
+  `;
+
+  const q = st.questions[st.idx];
+  let alts = '';
+  ['A', 'B', 'C', 'D', 'E'].forEach(l => {
+    if (q.alternativas[l]) {
+      alts += `<div class="option-item" onclick="answerQuickDuel('${l}')"><strong>(${l})</strong><span>${q.alternativas[l]}</span></div>`;
+    }
+  });
+
+  document.getElementById('quick-duel-question').innerHTML = `
+    <p style="white-space:pre-wrap; line-height:1.55;"><strong>[${q.disciplina}]</strong> ${q.enunciado}</p>
+    ${alts}
+  `;
+}
+
+function answerQuickDuel(chosen) {
+  const st = quickDuelState;
+  const q = st.questions[st.idx];
+  if (chosen === q.gabarito || !q.gabarito) st.myScore += 20;
+  if (Math.random() < 0.6) st.oppScore += 20;
+
+  st.idx++;
+  if (st.idx < st.questions.length) {
+    renderQuickDuelQuestion();
+  } else {
+    const won = st.myScore >= st.oppScore;
+    document.getElementById('quick-duel-score').innerHTML = `
+      <div>👤 <strong>${currentUser.nome}:</strong> ${st.myScore} pts</div>
+      <div>${won ? '🏆 VOCÊ VENCEU!' : '⚔️ FIM DO DUELO'}</div>
+      <div>⚔️ <strong>${st.oppName}:</strong> ${st.oppScore} pts</div>
+    `;
+    document.getElementById('quick-duel-question').innerHTML = `
+      <div class="card mt-10">
+        <h3>${won ? 'Parabéns! Vitória no Quiz Rápido (+100 XP)' : 'Bom treino! Tente uma revanche agora.'}</h3>
+        <button class="btn-primary mt-10" onclick="startQuickDuel()">🔄 Jogar Revanche</button>
+      </div>
+    `;
+  }
+}
+
+async function loadArenaSocialOnly() {
+  const grid = document.getElementById('arena-players-grid');
+  const feedEl = document.getElementById('arena-feed-list');
+  const res = await apiCall({ action: 'getArenaData', id_usuario: currentUser.id });
+  if (!res.success) return;
+
+  grid.innerHTML = res.players.map((p, idx) => {
+    const isMe = String(p.id) === String(currentUser.id);
+    return `
+      <div class="player-card ${isMe ? 'me' : ''}">
+        <span class="badge-pill">#${idx + 1} • Nv. ${p.nivel} (${p.xp} XP)</span>
+        <div class="pawn-idle">${buildAvatar3DSVG(p.avatar, 92)}</div>
+        <strong>${p.nome} ${isMe ? '(Você)' : ''}</strong>
+        <small style="color:#0f766e; font-weight:700;">${p.titulo}</small>
+        <small class="muted">${p.aproveitamento}% acerto • ${p.mediaSeg}s/q</small>
+        ${!isMe ? `
+          <div class="arena-actions">
+            <button class="btn-outline-dark btn-sm" onclick="triggerArenaInteraction('${p.id}', '${p.nome}', 'CUTUCADA')">👉 Cutucar</button>
+            <button class="btn-primary btn-sm" onclick="triggerArenaInteraction('${p.id}', '${p.nome}', 'DESAFIO')">⚔️ Desafiar</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }).join('');
+
+  feedEl.innerHTML = res.feed.length
+    ? res.feed.map(f => `
+      <div class="feed-item ${f.tipo === 'DESAFIO' ? 'desafio' : ''}">
+        <strong>${f.tipo}</strong> • <small>${f.data}</small><br/>
+        <b>${f.de_nome}</b> → <b>${f.para_nome}</b>: ${f.mensagem}
+      </div>
+    `).join('')
+    : '<p class="muted">Nenhuma interação recente.</p>';
 }
