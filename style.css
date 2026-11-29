@@ -365,3 +365,23 @@ th { background: #f8fafc; color: #334155; font-weight: 700; font-size: 0.78rem; 
 .review-card { padding: 14px; border-radius: 10px; margin-top: 10px; border: 1px solid var(--border); }
 .review-card.correct { border-left: 5px solid var(--success); background: var(--success-bg); }
 .review-card.wrong { border-left: 5px solid var(--danger); background: var(--danger-bg); }
+
+
+.multiplayer-lobby {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f0fdfa;
+  border: 1.5px solid #99f6e4;
+}
+
+.lobby-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
