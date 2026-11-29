@@ -182,6 +182,23 @@
       <!-- SUB-ABA A: TABULEIRO 60 CASAS + CHAT -->
       <div id="arena-panel-board">
         <div class="card mb-20">
+          <div class="multiplayer-lobby mb-20">
+            <div>
+              <strong>🌐 Sala Multiplayer em Tempo Real:</strong>
+              <span id="active-room-badge" class="badge-pill badge-gold" style="margin-bottom:0; margin-left:6px;">Modo Local / Solo</span>
+              <small id="room-sync-status" class="muted" style="display:block; margin-top:4px;">Crie uma sala ou entre em uma sala aberta para jogar por turnos com integrantes novos e veteranos.</small>
+            </div>
+            <div class="lobby-controls">
+              <input type="text" id="new-room-name" placeholder="Nome da sala (ex: Turma EsFCEx 2027)" style="max-width:220px;" />
+              <button type="button" class="btn-primary btn-sm" onclick="createMultiplayerRoom()">+ Criar Sala</button>
+              <select id="open-rooms-select" style="max-width:220px;">
+                <option value="">Salas abertas...</option>
+              </select>
+              <button type="button" class="btn-outline-dark btn-sm" onclick="joinSelectedMultiplayerRoom()">Entrar na Sala</button>
+              <button type="button" class="btn-outline-dark btn-sm" onclick="refreshMultiplayerRooms()">🔄 Salas</button>
+            </div>
+          </div>
+
           <div class="board-setup-bar">
             <div class="setup-item">
               <label>Jogadores na Partida (1 a 3)</label>
