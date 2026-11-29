@@ -65,7 +65,7 @@ function showView(view) {
   });
   document.getElementById('view-' + view).classList.remove('hidden');
   if (view === 'exams') renderExamsCatalog();
-  if (view === 'arena') { initArenaBoardGame(); }
+  if (view === 'arena') { initArenaBoardGame(); refreshMultiplayerRooms(); }
   if (view === 'profile') renderProfilePage();
 }
 
@@ -1405,6 +1405,7 @@ function closeArenaModal() {
 function advanceBoardTurn() {
   arenaBoardState.turnIndex = (arenaBoardState.turnIndex + 1) % arenaBoardState.players.length;
   renderArenaBoard60();
+  pushRoomStateToServer();
   const nextP = arenaBoardState.players[arenaBoardState.turnIndex];
   if (nextP && nextP.isBot && nextP.pos < 60) {
     setTimeout(() => runBotBoardTurn(nextP), 900);
@@ -1743,4 +1744,137 @@ async function loadArenaSocialOnly() {
       </div>
     `).join('')
     : '<p class="muted">Nenhuma interação recente.</p>';
+}
+
+
+let activeRoomId = null;
+let roomPollInterval = null;
+
+function stopRoomPolling() {
+  if (roomPollInterval) {
+    clearInterval(roomPollInterval);
+    roomPollInterval = null;
+  }
+}
+
+function startRoomPolling() {
+  stopRoomPolling();
+  if (!activeRoomId) return;
+  roomPollInterval = setInterval(async () => {
+    if (!activeRoomId || document.getElementById('view-arena')?.classList.contains('hidden')) return;
+    await pullRemoteRoomState(false);
+  }, 4000);
+}
+
+async function refreshMultiplayerRooms() {
+  const res = await apiCall({ action: 'listArenaRooms' });
+  const sel = document.getElementById('open-rooms-select');
+  if (!sel || !res.success) return;
+  sel.innerHTML = '<option value="">Escolha uma sala aberta...</option>';
+  (res.rooms || []).forEach(r => {
+    const nomes = (r.jogadores_nomes || []).join(', ');
+    sel.innerHTML += `<option value="${r.id_sala}">${r.nome_sala} (${r.jogadores_count}/${r.max_jogadores} • ${nomes || 'Vazia'})</option>`;
+  });
+}
+
+async function createMultiplayerRoom() {
+  const nomeSala = (document.getElementById('new-room-name')?.value || '').trim();
+  const maxJog = Number(document.getElementById('arena-player-count')?.value || 3);
+  const disc = document.getElementById('arena-board-disc')?.value || 'ALL';
+  const myAvatar = currentUser.avatar || { classe: 'enfermeiro_tatico', pele: '#f1c27d', cabelo: 'curto', corCabelo: '#1e293b', jaleco: '#0f766e', acessorio: 'estetoscopio' };
+
+  const res = await apiCall({
+    action: 'createArenaRoom',
+    nome_sala: nomeSala,
+    criador_id: currentUser.id,
+    criador_nome: currentUser.nome,
+    disciplina: disc,
+    max_jogadores: maxJog,
+    avatar: myAvatar
+  });
+
+  if (res.success) {
+    activeRoomId = res.id_sala;
+    arenaBoardState.players = res.estado.players || [];
+    arenaBoardState.turnIndex = res.estado.turnIndex || 0;
+    arenaBoardState.logs = res.estado.logs || [];
+    if (!arenaBoardState.boardTypes || !arenaBoardState.boardTypes.length) {
+      arenaBoardState.boardTypes = buildBoard60Types();
+    }
+    document.getElementById('active-room-badge').textContent = `Sala Ativa: ${res.nome_sala}`;
+    document.getElementById('room-sync-status').textContent = `Compartilhe o nome "${res.nome_sala}" com os integrantes novos e veteranos para entrarem na sala.`;
+    renderArenaBoard60();
+    await refreshMultiplayerRooms();
+    startRoomPolling();
+  } else {
+    alert(res.message || 'Erro ao criar sala multiplayer.');
+  }
+}
+
+async function joinSelectedMultiplayerRoom() {
+  const idSala = document.getElementById('open-rooms-select')?.value;
+  if (!idSala) {
+    alert('Selecione uma sala na lista para entrar.');
+    return;
+  }
+  const myAvatar = currentUser.avatar || { classe: 'enfermeiro_tatico', pele: '#f1c27d', cabelo: 'curto', corCabelo: '#1e293b', jaleco: '#0f766e', acessorio: 'estetoscopio' };
+
+  const res = await apiCall({
+    action: 'joinArenaRoom',
+    id_sala: idSala,
+    id_usuario: currentUser.id,
+    nome_usuario: currentUser.nome,
+    avatar: myAvatar
+  });
+
+  if (res.success) {
+    activeRoomId = res.id_sala;
+    arenaBoardState.players = res.estado.players || [];
+    arenaBoardState.turnIndex = res.estado.turnIndex || 0;
+    arenaBoardState.logs = res.estado.logs || [];
+    if (!arenaBoardState.boardTypes || !arenaBoardState.boardTypes.length) {
+      arenaBoardState.boardTypes = buildBoard60Types();
+    }
+    document.getElementById('active-room-badge').textContent = `Sala: ${res.nome_sala}`;
+    document.getElementById('room-sync-status').textContent = `Conectado em tempo real com ${arenaBoardState.players.length} jogador(es).`;
+    renderArenaBoard60();
+    startRoomPolling();
+  } else {
+    alert(res.message || 'Não foi possível entrar na sala.');
+  }
+}
+
+async function pullRemoteRoomState(showAlertOnError = false) {
+  if (!activeRoomId) return;
+  const res = await apiCall({ action: 'getArenaRoomState', id_sala: activeRoomId });
+  if (res.success && res.estado) {
+    const prevTurn = arenaBoardState.turnIndex;
+    const prevCount = arenaBoardState.players.length;
+    arenaBoardState.players = res.estado.players || arenaBoardState.players;
+    arenaBoardState.turnIndex = Number(res.estado.turnIndex) || 0;
+    arenaBoardState.logs = res.estado.logs || arenaBoardState.logs;
+    renderArenaBoard60();
+    if (res.atualizado_em) {
+      document.getElementById('room-sync-status').textContent =
+        `Sincronizado em tempo real (${res.atualizado_em}) • Jogadores: ${arenaBoardState.players.map(p => p.nome).join(', ')}`;
+    }
+    if (prevTurn !== arenaBoardState.turnIndex || prevCount !== arenaBoardState.players.length) {
+      renderArenaBoard60();
+    }
+  } else if (showAlertOnError) {
+    alert(res.message || 'Erro ao sincronizar sala.');
+  }
+}
+
+async function pushRoomStateToServer() {
+  if (!activeRoomId) return;
+  await apiCall({
+    action: 'syncArenaRoomState',
+    id_sala: activeRoomId,
+    estado: {
+      players: arenaBoardState.players,
+      turnIndex: arenaBoardState.turnIndex,
+      logs: arenaBoardState.logs
+    }
+  });
 }
